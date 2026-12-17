@@ -155,10 +155,12 @@ test('only confirmed playback can finish or be interrupted',()=>{
 test('a short overlapping acknowledgment cannot swallow stop',()=>{
   let state;
   const room=makeRoom(()=>{},s=>state=s,()=>{});
-  for(const text of ['Yes, stop.','Yeah. Stop.','Yeah, stop','Stop, yes.']){
+  for(const text of ['Yes, stop.','Yeah. Stop.','Yeah, stop','Stop, yes.','嗯，停一下。','好的，别念了。','好。暂停。','停一下，嗯。']){
     room.accept(text);
     assert.equal(state.turns[0].kind,'control');
   }
+  room.accept('好的，暂停发布。');
+  assert.notEqual(state.turns[0].kind,'control');
   room.accept('Tom, yes.');
   assert.notEqual(state.turns[0].kind,'control');
   room.accept('Yes, stop the rollout.');

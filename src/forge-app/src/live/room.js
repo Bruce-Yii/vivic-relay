@@ -4,7 +4,7 @@ import { normalize } from '../vivic/turn.js';
 import { intent } from './dialogue.js';
 // Overlapping voices can yield a single "Yes, stop." Keep the entire
 // utterance anchored so "Yes, stop the rollout" stays a proposal.
-const isControl=text=>/^(?:(?:(?:yes|yeah|okay|ok)[,.!]?\s+)?(?:stop|pause|quiet|stop reading)|stop[,.!]?\s+(?:yes|yeah)|停|停一下|别念了|暂停)[.!。！]*$/iu.test(text);
+const isControl=text=>/^(?:(?:(?:yes|yeah|okay|ok)[,.!]?\s+)?(?:stop|pause|quiet|stop reading)|stop[,.!]?\s+(?:yes|yeah)|(?:(?:嗯+|好的?|对)[\s，。！,.!]*)?(?:停|停一下|别念了|暂停)(?:[\s，。！,.!]*(?:嗯+|好的?))?)[.!。！]*$/iu.test(text);
 
 // The transcript stays in this window. Only a deliberately selected turn is sent
 // to the resolver. Currentness depends on the turn sequence, not string equality.
