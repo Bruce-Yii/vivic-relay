@@ -2,10 +2,6 @@ import { meetingStream,readMeeting } from '../core/meeting.js';
 import { reviewGate } from '../core/relay.js';
 import { normalize } from '../vivic/turn.js';
 import { intent } from './dialogue.js';
-// Overlapping voices can yield a single "Yes, stop." Keep the entire
-// utterance anchored so "Yes, stop the rollout" stays a proposal.
-const isControl=text=>/^(?:(?:(?:yes|yeah|okay|ok)[,.!]?\s+)?(?:stop|pause|quiet|stop reading)|stop[,.!]?\s+(?:yes|yeah)|(?:(?:嗯+|好的?|对)[\s，。！,.!]*)?(?:停|停一下|别念了|暂停)(?:[\s，。！,.!]*(?:嗯+|好的?))?)[.!。！]*$/iu.test(text);
-
 // The transcript stays in this window. Only a deliberately selected turn is sent
 // to the resolver. Currentness depends on the turn sequence, not string equality.
 export function makeRoom(invoke, render, interrupt, now=Date.now) {
@@ -67,7 +63,7 @@ export function makeRoom(invoke, render, interrupt, now=Date.now) {
       set({turns:[{...t,kind:'question',invalidates:false},...state.turns],query,followUntil:now()+30000});
       return refresh();
     }
-    if(isControl(value)){
+    if(t.kind==='control'){
       interrupt();
       set({turns:[{...t,kind:'control',invalidates:false},...state.turns],query:null,followUntil:0});
       return;
@@ -96,13 +92,11 @@ export function makeRoom(invoke, render, interrupt, now=Date.now) {
     if(!jsonl.trimStart().startsWith('{'))throw Error('Choose a VIVIC JSONL transcript.');
     const turns=readMeeting(jsonl).reverse();
     if(!turns.length)throw Error('No completed speaker turns found.');
-    const lastCorrection=turns.filter(t=>t.kind==='correction').at(-1);
     const imported=turns.map(t=>{
-      const control=isControl(t.text);
+      const control=t.kind==='control';
       const question=intent(t.text,true);
       return {...t,kind:control?'control':question?'question':t.kind,
-        invalidates:!control&&!question&&t.invalidates,
-        replacedBy:['statement','correction'].includes(t.kind) && t.index<lastCorrection?.index?lastCorrection.index:undefined};
+        invalidates:!control&&!question&&t.invalidates};
     });
     seq=turns.at(-1).index;
     if(seq>999999799) {seq=0;throw Error('Turn numbers exceed the supported range.');}

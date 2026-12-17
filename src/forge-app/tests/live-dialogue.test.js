@@ -29,11 +29,11 @@ function setup(read=()=>result){
 
 test('partial barge-in ignores long acknowledgments, suppresses own echo and yields on a correction',()=>{
   const spoken='Blocked by APP-3. Which dependency must clear before this plan can proceed?';
-  for(const fragment of ['嗯','嗯，那','嗯，那还挺好','嗯，那还挺好的','Sounds','Sounds good.']){
+  for(const fragment of ['嗯','嗯，那','嗯，那还挺好','嗯，那还挺好的','Sounds','Sounds good.','行吧','对啊','谢谢','没问','没问题','I ag','I agree','Thank you']){
     assert.equal(duringPlayback(fragment,spoken,false),'keep');
   }
   assert.equal(duringPlayback('Which dependency must clear',spoken,true),'echo');
-  for(const fragment of ['等等','Wait','停','Hold on','Who owns it?'])assert.equal(duringPlayback(fragment,spoken,false),'stop');
+  for(const fragment of ['等等','Wait','停','Hold on','Who owns it?','没问题？','I agree, but stop the release','行吧，暂停发布'])assert.equal(duringPlayback(fragment,spoken,false),'stop');
 });
 
 test('speech engine cancels on partial correction, finalizes only once, filters trailing playback',async()=>{
@@ -219,4 +219,24 @@ test('fallback playback filters the actual summary and its tail, while a correct
   send(1,'Wait, Android only at 5%.',true);
   send(2,'Check the issue and its status on screen.',true);
   assert.deepEqual(finals,['Wait, Android only at 5%.']);
+});
+
+test('a release halt retires earlier plans in live and imported turns, playback controls do not',async()=>{
+  for(const halt of ['好的，暂停发布。','Cancel the rollout.','Yes, stop the rollout.','暂停上线','行吧，暂停发布。','I agree, but stop the release.']){
+    const turns=['Both at 25%.','Wait, Android 5%.','好的，别念了。',halt];
+    const f=setup();
+    for(const line of turns.slice(0,3))f.room.accept(line);
+    await f.room.select(2);
+    assert.ok(f.state.checked);
+    f.room.accept(halt);
+    assert.equal(f.state.checked,null);
+    await f.room.select(2);
+    assert.equal(f.calls.length,1);
+    const replay=setup();
+    replay.room.importEvents(turns.map((text,i)=>JSON.stringify({action:'input.transcript.done',data:{turn:'u'+(i+1),text}})).join('\n'));
+    for(const s of [f.state,replay.state]){
+      assert.equal(s.turns[1].kind,'control');
+      assert.deepEqual(s.turns.filter(t=>t.invalidates&&!t.replacedBy).map(t=>t.text),[halt]);
+    }
+  }
 });

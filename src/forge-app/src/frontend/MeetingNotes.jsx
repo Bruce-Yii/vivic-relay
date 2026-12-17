@@ -10,8 +10,9 @@ export function MeetingNotes({ onSelect, onInvalidate, disabled }) {
   function extract() {
     try {
       const turns = readMeeting(source);
-      const candidates = turns.filter(t => t.kind === 'statement' || t.kind === 'correction');
-      setResult({candidates, skipped:turns.length-candidates.length});
+      const active = turns.filter(t=>!t.replacedBy);
+      const candidates = active.filter(t => t.kind === 'statement' || t.kind === 'correction');
+      setResult({candidates, skipped:active.length-candidates.length, superseded:turns.length-active.length});
       setLimit(4);
     } catch (error) {
       setResult({error:error.message});
@@ -28,7 +29,7 @@ export function MeetingNotes({ onSelect, onInvalidate, disabled }) {
     {result?.error && <SectionMessage appearance="error"><Text>{result.error}</Text></SectionMessage>}
     {result?.candidates && <Stack space="space.100">
       <Text weight="semibold">{result.candidates.length ? 'Newest first · choose the version to review' : 'No proposal found. Add a statement or enter a plan manually.'}</Text>
-      <Text size="small">{result.skipped} possible questions or acknowledgments left out.</Text>
+      <Text size="small">{result.skipped} possible questions, controls or acknowledgments left out. {result.superseded} superseded proposals hidden.</Text>
       {result.candidates.slice(0,limit).map(t=><Stack key={t.index} space="space.050">
         <Text>{t.text}</Text>
         {t.text.length > 400 ? <Text size="small">Over 400 characters. Shorten this turn before reviewing.</Text> :

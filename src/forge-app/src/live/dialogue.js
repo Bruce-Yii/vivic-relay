@@ -18,7 +18,7 @@ export function duringPlayback(text, recent, final) {
     if((text.match(/\d+(?:\.\d+)?/g)||[]).some(n=>!numbers.includes(n)))return 'stop';
     return 'echo';
   }
-  if(!final && ['嗯那还挺好的','那还挺好的','soundsgood','soundsgreat','okaygreat','gotit'].some(x=>x.startsWith(normalize(text))))return 'keep';
+  if(!final && kind!=='question' && ['嗯那还挺好的','那还挺好的','soundsgood','soundsgreat','okaygreat','gotit','没问题','iagree','thanks','thankyou'].some(x=>x.startsWith(normalize(text))))return 'keep';
   return decision==='interrupt'?'stop':'keep';
 }
 

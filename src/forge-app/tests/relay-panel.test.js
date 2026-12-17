@@ -46,6 +46,7 @@ test('Relay edits discard late reviews and double clicking sends only the curren
   act(()=>ui.root.findByType('TextArea').props.onChange({target:{value:notes}}));
   act(()=>button('Find possible decisions')());
   assert.ok(ui.root.findAllByType('Text').some(t => t.children.join('').startsWith('2 possible questions')));
+  assert.doesNotMatch(JSON.stringify(ui.toJSON()),/Use statement/);
   act(()=>button('Use correction')());
   assert.equal(ui.root.findByType('Textfield').props.value,'Wait, Android only at 5%.');
   await act(async()=>button('Check Jira')());
