@@ -19,3 +19,4 @@ jobs:
         working-directory: src/forge-app
       - run: node --test scripts/vivic-desk.test.mjs scripts/vivic-floor.test.mjs
       - run: node src/forge-app/scripts/build-meeting.mjs --demo
+      - run: cmp outputs/relay-room/VIVIC-Relay.html demo/VIVIC-Relay.html

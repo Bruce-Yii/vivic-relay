@@ -1,0 +1,289 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VIVIC Relay · Meeting review</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; style-src 'sha256-jCSR8qkA+JG4Lwn+4/tJjAbtkMuqRoUq16qZeK+q8As='; script-src 'sha256-IZznpCKdGIgxYGH0YdogO8m3F5rjJ4FRY7K/2v9rzaQ='"><style>*{box-sizing:border-box}body{margin:0;color:#172b45;background:white;font:15px/1.48 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+header,.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}header{background:#122439;color:white;padding:12px 22px}header strong{font-size:18px}header span{font-size:13px;color:#d6e1ed}header button{margin-left:auto;color:white;background:#263e58;border:1px solid #6c829c}
+main{display:grid;grid-template-columns:1fr 1fr;min-height:calc(100vh - 62px)}section{padding:24px;min-width:0}section:first-child{background:#f7f9fb;border-right:1px solid #dde3ec}h1,h2,h3,p{margin:0}h1,h2{font-size:21px;letter-spacing:-.45px}h3{font-size:16px;margin:20px 0 7px}p{margin-top:9px;overflow-wrap:anywhere}.muted,small{font-size:13px;color:#506079}
+button,select,textarea{font:inherit;font-size:14px;border-radius:6px;padding:8px 12px;color:inherit;border:1px solid #a5b0c0;background:white}button{font-weight:600;cursor:pointer}button:hover{background:#e2edf3;color:#123047}button:disabled,select:disabled{opacity:.58;cursor:default}.primary,#add{background:#006c62;border-color:#006c62;color:white}.primary:hover,#add:hover{background:#00564e}:focus-visible{outline:3px solid #3188e5;outline-offset:2px}
+.controls{margin-top:16px}.row>:last-child:not(:first-child){margin-left:auto}#status.on{color:#a22c16;font-weight:bold}label{font-size:14px;font-weight:600}form{margin:18px 0}textarea{display:block;width:100%;resize:vertical;margin:5px 0 9px}form small{flex:1;min-width:150px}
+#phase,.badge{font-size:12px;font-weight:650;background:#dff4ef;color:#065d54;padding:4px 9px;border-radius:4px}#message,#notice{background:#fff1ce;color:#713c00;padding:10px;border-radius:5px;font-size:14px}#partial{color:#465e7e;font-style:italic}p:empty{display:none}
+.turn{padding:14px 0;border-top:1px solid #d7dfe8}.turn p{margin:5px 0 10px}.turn button{color:#00665b;padding:5px 10px}.turn.selected{border-top:2px solid #00796a}.turn small{font-weight:600}.box{background:#edf7f5;padding:15px 16px;border-left:3px solid #008779;border-radius:5px;margin:12px 0}.box p:first-child{margin:0}.box p:last-child{font-size:13px;color:#365950}#review>.row{margin:13px 0}#receipt{color:#006257}.rule{padding:9px 0;border-bottom:1px solid #e2e7ed}.example{padding:18px 0;border-bottom:1px solid #d6dfe9}.example b{color:#00695e;margin-right:10px}#right{align-self:start;position:sticky;top:0;max-height:100vh;overflow:auto}
+@media(max-width:740px){main{display:block}header,section{padding:15px}header button{padding:6px 8px}section:first-child{border:0;border-bottom:1px solid #dde3ec}#right{position:static;max-height:none}#transcript{max-height:320px;overflow:auto}}
+#chooser{margin-bottom:18px}#issues{display:block;margin-top:6px;width:100%;min-width:0}button:focus-visible{outline-offset:2px}
+#source{margin:16px 0;padding:14px;background:#f3f6fa;border-radius:8px}#refresh{padding:4px 9px}#facts .rule{color:#894100;font-weight:600}#facts p{margin-top:6px}
+#reply .row{margin-top:12px}#reply p{font-weight:600}
+#importer{margin-top:10px;color:#00665b;font-size:14px}summary{cursor:pointer}#events{max-width:100%;margin-top:10px}#fileError{color:#a22c16}
+.shortcuts{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}.shortcuts button{font-size:13px;color:#00665b;padding:5px 8px}
+#trial{margin:16px 0;padding:15px;border:1px solid #aed8ce;background:#edf8f4;border-radius:8px}
+#trial strong{color:#095c52}#trial p{margin:5px 0 12px;font-size:14px}
+.changes{margin:10px 0 16px;border-left:3px solid #148477;padding-left:14px}
+.changes p{margin:3px 0 10px}.changes .prior{color:#596b83;text-decoration:line-through}
+.changes .current{font-weight:600;color:#075d54}
+
+.controls,#privacy,#install{display:none!important}</style></head>
+<body>
+<header><svg width="28" height="28" viewBox="0 0 30 29" aria-hidden="true"><path d="M3 12v5m6-12v19m6-15v11m6-17v23m6-14v5" stroke="#62e3c0" stroke-width="3.4" stroke-linecap="round"/></svg><strong>VIVIC Relay</strong><span id="key">Loading offline example…</span><button id="reset">Clear session</button></header>
+<main>
+<section>
+<div id="startup" role="status" class="box">
+<strong id="startupTitle">Loading offline example…</strong>
+<p id="startupHelp">Your meeting starts after the work item is confirmed.</p>
+<button id="retry" hidden>Retry connection</button>
+</div>
+<div id="chooser" hidden><label for="issues">Meeting issue · up to 50 recent open items</label>
+<select id="issues"><option value="">Choose a work item…</option></select></div>
+<div class="row"><h1>Meeting notes</h1><span class="muted" id="count">0 turns</span></div>
+<div id="trial" hidden>
+  <strong id="trialTitle"></strong>
+  <p id="trialText"></p>
+  <button id="trialAction" class="primary"></button>
+</div>
+<div id="entry" hidden>
+<details id="pairing" hidden><summary>Connect Vivic Live</summary>
+<p class="muted">Pair with the local meeting desk for up to 10 minutes. Only commands arrive here. End the session on the desk to stop its microphone immediately.</p>
+<div class="row"><input id="pairCode" type="password" aria-label="Vivic pairing code" autocomplete="off" placeholder="Sender code" maxlength="32"><button id="pair">Connect live</button></div>
+<label><input id="autoRead" type="checkbox"> Read answers aloud to everyone here</label>
+<label><input id="deskRead" type="checkbox"> Play interruptible summaries on the paired desk</label>
+<p class="muted">Shares a fixed answer category with the paired desk. Names, issue keys and text stay in Jira. End the desk session to stop local playback.</p>
+<p class="muted" id="linkStatus" role="status"></p><p class="muted" id="playback" role="status"></p></details>
+<details id="importer"><summary>Import a VIVIC meeting</summary>
+<p class="muted">Choose a JSONL excerpt from one session. Up to 12,000 characters. The file stays on this device.</p>
+<input type="file" aria-label="VIVIC transcript" id="events" accept=".jsonl,.ndjson,.txt">
+<p role="status" id="fileError"></p></details>
+<div class="row controls">
+<select aria-label="Recognition language" id="lang"><option value="en-US">English</option><option value="zh-CN">中文</option></select>
+<button id="listen">Start listening</button><span class="muted" id="status" role="status">Mic off</span>
+</div>
+<p class="muted" id="privacy">Get consent before listening. Speech recognition runs on this device only. No audio is saved.</p>
+<p id="message" role="status"></p><button hidden id="install">Download speech pack</button>
+<p id="partial" aria-live="off"></p>
+<p class="muted">Ask “Hey Relay, what is blocking us?” then “Who owns it?” within 30 seconds. Read answers aloud only if everyone may hear the issue details.</p>
+<form><label for="draft">Add a turn</label>
+<textarea id="draft" rows="2" maxlength="400" placeholder="Android only, 5% rollout. Sam to monitor."></textarea>
+<div class="row"><small>Only a selected turn goes to the Jira check.</small><button id="add" type="submit">Add turn</button></div></form>
+</div>
+<div id="transcript"></div>
+</section>
+<section id="right"><div class="row"><h2>Decision review</h2><span id="phase">Waiting</span></div>
+<div id="reply" class="box" role="status" hidden></div>
+<div id="source" hidden>
+<div class="row"><strong>Jira evidence</strong><button id="refresh">Refresh</button></div>
+<div class="shortcuts"><button id="blockers">What’s blocking us?</button> <button id="owner">Who owns it?</button></div>
+<div id="facts"></div><p id="asof" class="muted" role="status"></p>
+</div>
+<p id="notice" role="status"></p><div id="review"></div>
+<p id="receipt"></p>
+</section>
+</main>
+<script>/*! Vivic Live · EC Studio / Vivic Live Contributors · Apache-2.0. See LICENSE. */
+(()=>{var re={owner:"Hey Relay, who owns it?",blockers:"Hey Relay, what is blocking us?",status:"Hey Relay, what is the status?"};function oe({invoke:n,room:o,voice:e,view:i,show:c,speak:l}){let s,r=0;function u(h="Disconnected"){let f=s;f&&(s=null,r++,clearTimeout(f.timer),e.stopAudio(),c(h,!1),w(f,"disconnect").catch(()=>{}))}function w(h,f){let A=f==="next"&&Date.now()-h.lastPulse>5e3;return A&&(h.lastPulse=Date.now()),n("voiceLink",{issueKey:h.key,code:h.code,n:h.n,op:f,pulse:A})}async function C(h,f){let A=h.n-1,N=++r,D=e.stopAudio(),S=()=>h===s&&N===r;if(f==="interrupt"){c(D?"Playback interrupted":"Listening for the next turn…",!0);return}if(f==="revise"){o.deskRevision(),c("Proposal changed in Vivic Live. Restate it here to review.",!0);return}if(f==="stop"){o.accept("Stop."),c("Playback stopped",!0);return}if(!Object.hasOwn(re,f)||i().posting)return;c("Checking "+f+" in Jira…",!0);let g=o.accept(re[f]);if(!g){c("No fresh Jira read. Ask again after clearing the session.",!0);return}let p=i().query;if(await g,!S()||!p||i().query!==p)return;let t=i();if(!t.evidence||t.sourceError||t.checking||t.refreshing){c("No verified answer. Ask again.",!0);return}c("Answered "+f+" · "+h.key,!0),l(t.evidence,f,a=>n("voiceLink",{issueKey:h.key,code:h.code,n:A,op:"cue",clip:a}))}async function m(h){if(s===h)try{let f=await w(h,"next");if(s!==h)return;if(!f?.ok)throw Error();f.command&&(h.n++,C(h,f.command).catch(()=>{s===h&&u("Voice command failed")})),h.timer=setTimeout(()=>m(h),f.command?100:650)}catch{s===h&&u("Link ended. Pair again with a fresh code.")}}async function R(h,f){if(s){u();return}if(!h||!/^[a-f0-9]{32}$/.test(f)){c("Choose an issue and enter the 32-character code.",!1);return}let A=s={key:h,code:f,n:1,lastPulse:Date.now()};c("Pairing…",!0);try{let N=await w(A,"connect");if(s!==A)return;if(!N?.ok)throw Error();c("Listening for Vivic commands · "+h,!0),m(A)}catch{s===A&&u("Pairing failed. Use a fresh code.")}}return{connect:R,disconnect:u}}var be=/^(停|停下|停一下|停止|别说了|别念了|闭嘴|安静|打住|慢着|等一下|等等|等会|先等|先别|先停|暂停|不对|不是|错了|shut up|stop|quiet|enough|hold on|pause|wait)/i,xe=/^(嗯+|嗯嗯|哦+|噢+|啊+|呃+|额+|好+|好的|行|对+|对对|是+|是的|没错|明白|了解|知道了|ok|okay|yes|yeah|uh huh|mm+|hmm+|right|sure|got it)$/i,Ce=/[\s\p{P}\p{S}]/gu,T=n=>n.toLowerCase().replace(Ce,"");function Y(n){let o=T(n);return!!o&&xe.test(o)}function Ae(n){return be.test(T(n))}function se(n){let o=new Set;for(let e=0;e<n.length-1;e++)o.add(n.slice(e,e+2));return o}function Z(n,o){if(!o)return!1;let e=T(n),i=T(o);if(e.length<2||i.length<2)return!1;if(i.includes(e))return!0;if(e.length<3)return!1;let c=se(e),l=se(i),s=0;for(let r of c)l.has(r)&&s++;return c.size>0&&s/c.size>=.6}function z(n,o,e,i=2){let c=T(n);if(!c)return e?"ignore":"wait";let l=!!o&&T(o).includes(c);return Ae(n)&&!l?"interrupt":Z(n,o)?"ignore":Y(n)?e?"ignore":"wait":c.length>=i?"interrupt":e?"ignore":"wait"}var Ie=n=>/^(?:(?:(?:yes|yeah|okay|ok)[,.!]?\s+)?(?:stop|pause|quiet|stop reading)|stop[,.!]?\s+(?:yes|yeah)|(?:(?:嗯+|好的?|对)[\s，。！,.!]*)?(?:停|停一下|别念了|暂停)(?:[\s，。！,.!]*(?:嗯+|好的?))?)[.!。！]*$/iu.test(n);function G(n,o=""){let e=n.replace(/^(?!correction:|wait:|actually:|更正：)[\p{L}.'-]{1,24}[:：]\s+/iu,"");if(Ie(e))return{kind:"control",interrupt:!!o};let i=T(e);if(Y(e)||!/[?？]\s*$/u.test(e)&&/^(?:行吧|对啊|谢谢|没问题|iagree|thanks|thankyou)$/iu.test(i)||/^(?:嗯+|哦+)?(?:那还挺好的|那挺好的|还挺好的|知道了|可以|好吧|那就好|听起来不错|明白了|gotit|sounds(?:good|great)|thatssensible|okaygreat|uhhuh)$/iu.test(i)||/^(?:(?:yes|yeah|okay|ok|right|sure|嗯|好|好的|对)+(?:(?:that)?sounds(?:good|great|fine)(?:tome)?|thatmakessense|ithinkthatsfine|好像还行|那还挺好的)?|thatsoundsgoodtome|thatmakessense)$/iu.test(i))return{kind:"ack",interrupt:!1};let l=!!o&&z(n,o,!0)==="interrupt";if(/[?？]\s*$/.test(n)||/^(?:who|what|when|where|why|how|which|can we|should we)\b|(?:哪条|为什么|怎么办|吗|么)[。！]?$/iu.test(e))return{kind:"question",interrupt:l};let s=e.replace(/^(?:(?:okay|ok|yeah|yes|right|i agree,? but)\b[\s,.!，。！]+|(?:嗯+|好的?|行吧|对啊?|没问题)[\s,.!，。！]*)+/iu,"");return/^(?:(?:pause|cancel|stop|hold|halt)(?: the| this)? (?:rollout|release|deployment|launch)|(?:停止|取消|暂停|暂缓)(?:本次|这次)?(?:发布|上线|部署|灰度|推送))(?:[.!。！\s]*$|[,，。！!]\s*)/iu.test(s)||/^(?:wait\b|hold on\b|actually\b|correction\b|instead\b|等等|等一下|不对|改成|更正|先别|不是)/iu.test(s)?{kind:"correction",interrupt:l}:{kind:"statement",interrupt:l}}function M(){let n=new Map,o=0,e=null;function i(c,l=""){if(!c||typeof c!="object")throw Error("Expected a VIVIC event.");let s=typeof c.action=="string",r=s?c.action:c.a;if(typeof r!="string")throw Error("Expected a VIVIC action.");if(r!=="input.transcript.done")return null;let u=s?c.data:c,w=s?"wire":"log:"+(c.s||"");if(e!==null&&w!==e)throw Error("Use one meeting at a time.");e=w;let C=/^u([1-9]\d{0,8})$/.exec(u?.turn),m=typeof u?.text=="string"?u.text.trim():"";if(!C||!m)throw Error("A final transcript needs text and a turn ID such as u1.");let R=Number(C[1]);if(n.has(R)){if(n.get(R)!==m)throw Error("Conflicting copies of the same turn. Check the transcript.");return null}if(n.size>=200)throw Error("Use a shorter excerpt of up to 200 turns.");n.set(R,m);let h=R<o;o=Math.max(o,R);let f=G(m,l);return{index:R,text:m,...f,late:h,invalidates:!h&&["statement","correction"].includes(f.kind)}}return{ingest:i}}function ae(n){if(n.length>12e3)throw Error("Use a shorter excerpt of up to 12,000 characters.");let o=n.split(/\r?\n/).map(s=>s.trim()).filter(Boolean),e=o.some(s=>s.startsWith("{")),i=M(),c=[];for(let[s,r]of o.entries()){let u;if(e)try{u=JSON.parse(r)}catch{throw Error("Use one complete VIVIC JSON event per line. Check line "+(s+1)+".")}else{let C=r;u={action:"input.transcript.done",data:{turn:"u"+(s+1),text:C}}}let w=i.ingest(u);w&&c.push(w)}c.sort((s,r)=>r.index-s.index);let l=c.find(s=>s.kind==="correction");return c.map(s=>l&&s.index<l.index&&["statement","correction"].includes(s.kind)?{...s,replacedBy:l.index}:s)}var Q="VIVIC Relay · Proposed handoff",X="Proposal only. No rollout or assignment was performed.";function ce(n){if(n?.type!=="doc"||!Array.isArray(n.content))return!1;let o=n.content,e=o[0]?.content?.[0]?.text;return e===Q?o.length===4&&o.every(i=>i?.type==="paragraph")&&o[3]?.content?.[0]?.text===X:o[0]?.type==="heading"&&/^Context Card — \d{1,3}\/100$/.test(e)&&o[1]?.type==="paragraph"&&o[2]?.type==="paragraph"&&o[2]?.content?.[0]?.text==="Signal summary: "&&o.some(i=>i?.type==="panel")}var Se=new Set(["paragraph","heading","blockquote","codeBlock","listItem","bulletList","orderedList","panel","table","tableRow","tableCell","tableHeader","rule","mediaSingle","mediaGroup","expand","nestedExpand"]);function le(n){let o=0,e=i=>{if(!(!i||typeof i!="object")){if(Array.isArray(i)){i.forEach(e);return}(i.type==="media"||i.type==="mediaInline")&&(o+=1),Array.isArray(i.content)&&i.content.forEach(e)}};return e(n),o}function $(n,o){if(!(!n||typeof n!="object")){if(Array.isArray(n)){for(let e of n)$(e,o);return}switch(n.type){case"text":typeof n.text=="string"&&o.push(n.text);return;case"hardBreak":o.push(`
+`);return;case"mention":o.push(n.attrs?.text?`@${String(n.attrs.text).replace(/^@/,"")}`:"@someone");return;case"emoji":o.push(n.attrs?.text??"");return;case"inlineCard":case"blockCard":o.push(n.attrs?.url??"");return;case"taskItem":o.push(n.attrs?.state==="DONE"?"[x] ":"[ ] "),$(n.content,o);return;case"taskList":break;default:break}n.type==="listItem"&&n.content||n.content?$(n.content,o):Array.isArray(n.items)&&$(n.items,o),Se.has(n.type)&&o.push(`
+`)}}function ee(n){if(!n)return"";if(typeof n=="string")return n.replace(/\r\n/g,`
+`).trim();let o=[];return $(n,o),o.join("").replace(/[ \t]+\n/g,`
+`).replace(/\n{3,}/g,`
+
+`).trim()}function ue(n,o=""){let e=0,i=0,c=l=>{if(!(!l||typeof l!="object")){if(Array.isArray(l)){l.forEach(c);return}l.type==="taskItem"&&(i+=1,l.attrs?.state==="DONE"&&(e+=1)),Array.isArray(l.content)&&l.content.forEach(c)}};if(c(n),i>0)return{done:e,total:i};for(let l of o.split(`
+`)){let s=/^\s*(?:[-*+]|\d+[.)])?\s*\[( |x|X)\]\s+/.exec(l);s&&(i+=1,s[1].toLowerCase()==="x"&&(e+=1))}return{done:e,total:i}}var Re=[/acceptance criteri/i,/definition of done/i,/\bgiven\b[\s\S]{0,80}\bwhen\b[\s\S]{0,80}\bthen\b/i,/验收标准|验收条件|完成标准/,/^ac:/im];function Ee(n){return Re.some(o=>o.test(n))}function Le(n){return typeof n=="string"?n:n==null?"":typeof n=="number"||typeof n=="boolean"?String(n):""}function de(n){return!n||typeof n!="object"?null:{accountId:n.accountId??null,displayName:n.displayName??null}}function Te(n){if(!n||typeof n!="object")return null;let o=n.outwardIssue,e=n.inwardIssue,i=o??e;return!i||!i.key?null:{key:String(i.key).toUpperCase(),summary:i.fields?.summary??"",status:i.fields?.status?.name??null,statusCategory:i.fields?.status?.statusCategory?.key??null,direction:o?"outward":"inward",type:n.type?.name??"relates to",typeInward:n.type?.inward??null,typeOutward:n.type?.outward??null}}function fe(n,o={}){let e=n?.fields??{},i=e.description??null,c=ee(i),l=ue(i,c),s=le(i),r=(o.comments??[]).filter(u=>!ce(u?.body)).map(u=>({id:u.id??null,author:u.author?.displayName??"unknown",created:u.created??null,body:ee(u.body)}));return{id:n?.id??null,key:String(n?.key??"").toUpperCase(),summary:Le(e.summary).trim(),type:e.issuetype?.name??"Task",typeIsSubtask:!!e.issuetype?.subtask,status:e.status?.name??"Unknown",statusCategory:e.status?.statusCategory?.key??"undefined",priority:e.priority?.name??null,assignee:de(e.assignee),reporter:de(e.reporter),labels:Array.isArray(e.labels)?e.labels.filter(Boolean):[],components:Array.isArray(e.components)?e.components.map(u=>u?.name).filter(Boolean):[],dueDate:e.duedate??null,estimateSeconds:typeof e.timetracking?.originalEstimateSeconds=="number"?e.timetracking.originalEstimateSeconds:0,created:e.created??null,updated:e.updated??null,descriptionText:c,descriptionAdf:i,descriptionMediaCount:s,checklist:l,hasAcceptanceMarker:Ee(c),comments:r.sort((u,w)=>String(u.created).localeCompare(String(w.created))),links:(Array.isArray(e.issuelinks)?e.issuelinks:[]).map(Te).filter(Boolean),parentKey:e.parent?.key?String(e.parent.key).toUpperCase():null,projectKey:e.project?.key?String(e.project.key).toUpperCase():null}}function pe(n){if(!n||n.direction!=="inward")return!1;let o=String(n.typeInward??"").toLowerCase();return/block/.test(o)?!0:/block/.test(String(n.type??"").toLowerCase())}function Ne(n){return typeof n=="string"?n.trim().replace(/\s+/gu," "):""}function W(n){let o=fe(n),e=o.links.filter(pe).map(({key:l,status:s,statusCategory:r})=>({key:l,status:s,statusCategory:r})).sort((l,s)=>l.key.localeCompare(s.key)),i=e.filter(l=>l.statusCategory!=="done"),c=i.length?"Which dependency must clear before this plan can proceed?":o.assignee?.accountId?"Who will confirm the stop condition and accept the handoff?":"Who will take responsibility for this work?";return{key:o.key,updated:o.updated,status:o.status,assignee:o.assignee?.displayName||"Unassigned",...n.fields?.assignee?.accountType==="app"?{appAssignee:!0}:{},dependencies:e,pending:i,question:c}}function he(n,o){let e=Ne(o);if(!e||e.length>400)throw new Error("Invalid proposal");let i=W(n);return{...i,plan:e,lines:[Q,e,i.question,X]}}function ge(){let n=0;return{invalidate(){n++},async run(o,e){let i=++n,c;try{c=await o()}catch{c={ok:!1,message:"Could not check Jira. Review the plan again."}}i===n&&e(c)}}}function me(n,o,e){if(!o||!T(n))return"keep";let i=z(n,o,e),c=G(n).kind;if(c==="ack")return"keep";if(T(n)===T(o))return"echo";if(K(n,!0)||c==="correction"||/^(?:stop\b|pause\b|停|别念)/iu.test(n))return"stop";if(Z(n,o)&&i!=="interrupt"){let l=o.match(/\d+(?:\.\d+)?/g)||[];return(n.match(/\d+(?:\.\d+)?/g)||[]).some(s=>!l.includes(s))?"stop":"echo"}return!e&&c!=="question"&&["嗯那还挺好的","那还挺好的","soundsgood","soundsgreat","okaygreat","gotit","没问题","iagree","thanks","thankyou"].some(l=>l.startsWith(T(n)))?"keep":i==="interrupt"?"stop":"keep"}function K(n,o){let e=/^(?:hey\s+)?(?:relay\b|vivic\b|小维|助手)[,，:：\s]*/iu;if(!e.test(n)&&!o)return null;let i=T(n.replace(e,""));return/^(?:whatisblocking(?:us|it|this|therelease)?|whatsblocking(?:us|it|this|therelease)?|anyblockers|check(?:the)?blockers|which(?:one|issue|ticket)|还有什么阻塞|有什么阻塞|卡在哪(?:里)?|哪(?:一)?(?:张|条|个)(?:工单)?|查一下阻塞项)$/u.test(i)?"blockers":/^(?:whoowns(?:it|this|thisissue)|whoisassigned|whostheowner|谁负责|负责人是谁|那谁负责|指派给谁了)$/u.test(i)?"owner":/^(?:whats(?:the|its)status|whatis(?:the|its)status|status|什么状态|现在什么状态|进度如何)$/u.test(i)?"status":null}function F(n,o,e){let{key:i,pending:c,assignee:l,status:s}=n;if(o==="owner"&&n.appAssignee)return e?i+" 指派给了应用账号 "+l+"。请先指定接手人，再复核交接。":i+" is assigned to an application account, "+l+". Assign a person and review the new version.";if(o==="owner")return l==="Unassigned"?e?i+" 尚未指派负责人。":i+" is unassigned.":e?i+" 指派给了 "+l+"，仍需本人确认接手。":i+" is assigned to "+l+". Acceptance is unconfirmed.";if(o==="status")return i+" · "+s;if(!c.length)return e?"看不到未解决的阻塞关联。仍需确认发布条件。":"No open blocking links visible. Release approval is still unconfirmed.";let r=c[0];return(e?"阻塞工单为 ":"Blocked by ")+r.key+" · "+(r.status||"Unknown")+(c.length>1?e?"，另有 "+(c.length-1)+" 项。":", plus "+(c.length-1)+" more.":"")}function ke(n,o,e,i=Date.now){let c=M(),l=0,s=ge(),r;function u(g){r={...r,...g},o(r)}function w(){r?.posting||(s.invalidate(),c=M(),l=0,e(),u({example:0,turns:[],selected:null,checked:null,checking:!1,posting:!1,receipt:null,error:"",notice:"",evidence:null,sourceId:null,refreshing:!1,observedAt:null,sourceError:"",query:null,followUntil:0,handoff:null,reading:!1,accepting:!1}))}function C(){if(!(r.posting||r.checking||r.refreshing||r.reading))return u({refreshing:!0,sourceError:""}),s.run(()=>n("meetingEvidence",{}),g=>{let p=g?.ok&&g.sourceId&&g.evidence,t={refreshing:!1,evidence:p?g.evidence:null,observedAt:p?Date.now():null,sourceError:p?"":"Jira evidence unavailable. Refresh to try again."};r.query&&(!p||r.sourceId!==g.sourceId)&&e(),t.sourceId=p?g.sourceId:null,r.handoff&&t.sourceId!==r.handoff.sourceId&&(t.handoff=null,t.notice="Handoff needs a fresh check."),r.checked&&(!p||r.checked.sourceId!==g.sourceId)&&(e(),t.checked=null,t.notice=p?"Jira changed. Check the proposal again before posting.":"Preview withdrawn until Jira can be verified."),u(t)})}function m(g,p=""){let t=g.trim();if(r.posting||!t||p&&T(p)===T(t))return;if(r.reading&&(s.invalidate(),u({reading:!1})),r.turns.length>=200){e(),s.invalidate(),u({checked:null,selected:null,query:null,checking:!1,refreshing:!1,error:"This room has reached 200 turns. Clear the session before continuing."});return}let a=c.ingest({action:"input.transcript.done",data:{text:t,turn:"u"+ ++l}},p),d=K(t,i()<r.followUntil);if(d){e(),(r.checking||r.refreshing)&&(s.invalidate(),u({checking:!1,refreshing:!1,checked:r.checking?null:r.checked}));let v={topic:d,index:a.index,zh:/\p{Script=Han}/u.test(t)};return u({turns:[{...a,kind:"question",invalidates:!1},...r.turns],query:v,followUntil:i()+3e4}),C()}if(a.kind==="control"){e(),u({turns:[{...a,kind:"control",invalidates:!1},...r.turns],query:null,followUntil:0});return}let k=a.kind==="correction"?r.turns.map(v=>v.invalidates&&!v.replacedBy?{...v,replacedBy:a.index}:v):r.turns,y={turns:[a,...k]};a.kind!=="ack"&&Object.assign(y,{query:null,followUntil:0}),a.invalidates&&(y.handoff=null),a.interrupt&&e(),a.invalidates&&r.selected&&(r.checking&&s.invalidate(),e(),Object.assign(y,{selected:null,checked:null,checking:!1,error:"",notice:"A newer statement arrived. Choose the current proposal to recheck Jira."})),u(y)}function R(g){if(r.posting||r.turns.length)throw Error("Clear this session before importing another meeting.");if(!g.trimStart().startsWith("{"))throw Error("Choose a VIVIC JSONL transcript.");let p=ae(g).reverse();if(!p.length)throw Error("No completed speaker turns found.");let t=p.map(a=>{let d=a.kind==="control",k=K(a.text,!0);return{...a,kind:d?"control":k?"question":a.kind,invalidates:!d&&!k&&a.invalidates}});if(l=p.at(-1).index,l>999999799)throw l=0,Error("Turn numbers exceed the supported range.");r.reading&&s.invalidate(),u({handoff:null,reading:!1,turns:t.reverse(),notice:"Imported "+t.length+" completed turns. Select the current proposal to check it."})}function h(){if(r.posting||r.reading||r.handoff||r.example>=2||!r.example&&r.turns.length||r.turns.length>=200)return;let g=r.example+1;return u({example:g}),m(g===1?"Release both Android and iOS to 25%.":"Wait, Android only at 5%. Keep iOS on hold."),f(r.turns[0].index)}function f(g){let p=r.turns.find(t=>t.index===g);if(!(r.posting||!p?.invalidates||p.replacedBy||p.text.length>400))return e(),u({selected:p,checked:null,checking:!0,refreshing:!1,sourceError:"",notice:"",error:"",query:null,followUntil:0,handoff:null,reading:!1}),s.run(()=>n("reviewRelay",{plan:p.text}),t=>{if(!t?.ok||!t.review||!t.revision)u({checking:!1,evidence:null,observedAt:null,error:t?.message||"Jira did not return a review. Choose the proposal again."});else{let{plan:a,lines:d,...k}=t.review;u({checking:!1,checked:t,evidence:k,sourceId:t.sourceId,observedAt:Date.now()})}})}function A(){let g=r.turns.map(p=>p.invalidates&&!p.replacedBy?{...p,replacedBy:"desk"}:p);if(r.posting){u({turns:g,notice:"Vivic Live reported a change during submission. Verify the result in Jira."});return}s.invalidate(),e(),u({turns:g,selected:null,checked:null,checking:!1,refreshing:!1,reading:!1,query:null,followUntil:0,handoff:null,error:"",notice:"Proposal changed in Vivic Live. Restate the current plan before reviewing."})}function N(){r.posting||(s.invalidate(),e(),u({checked:null,checking:!1,refreshing:!1,reading:!1,query:null,followUntil:0,handoff:null,error:"",notice:"Listening stopped mid-turn. Restate the missing words and recheck before confirming."}))}async function D(g){if(!(r.example||!g||r.checked!==g||r.posting||r.refreshing)){u({posting:!0,checked:null,error:""});try{let p=await n("postRelay",{plan:r.selected.text,revision:g.revision});if(!p?.ok||!p.commentId){if(p?.message){u({error:p.message});return}throw new Error}let t=r.turns.some(a=>a.index===r.selected.index&&a.replacedBy==="desk");u({receipt:p.commentId,selected:null,notice:t?"Comment posted during a change in Vivic Live. Check Jira and restate the corrected plan.":p.indexed===!1?"Comment posted. Handoff tracking unavailable. Check Jira before taking action.":"Proposal recorded. The owner has not confirmed acceptance."})}catch{u({error:"No confirmed write. Check Jira comments for an existing post, then review the latest issue."})}finally{u({posting:!1})}}}w();function S(g=null){if(r.example||r.posting||r.reading||r.refreshing||r.checking||r.selected)return;let p=g!==null;if(!(p&&(!g.canAccept||g!==r.handoff)))return e(),u({handoff:null,reading:!0,accepting:p,posting:p,query:null,followUntil:0,error:"",notice:""}),s.run(()=>p?n("acceptHandoff",{version:g.version}):n("readHandoff",{}),t=>{let a=t?.ok&&t.version&&t.plan&&t.sourceId&&(!p||t.acceptedAt&&t.version===g.version),d=t?.evidence&&t.sourceId;u({handoff:a?t:null,reading:!1,accepting:!1,posting:!1,evidence:d?t.evidence:null,observedAt:d?Date.now():null,sourceId:d?t.sourceId:null,sourceError:"",notice:a?"":p?"Acceptance unconfirmed. Check the latest handoff before retrying.":t?.kind==="recheck"?t.message:"No current handoff verified. Check the latest Jira comment and permissions."})})}return{accept:m,select:f,post:D,reset:w,tryRelease:h,refresh:C,importEvents:R,checkHandoff:S,unfinished:N,deskRevision:A}}var te={app:"This issue is assigned to an application account. Assign a person and review the new version before handing off.",person:"There is an assignee. Check the name on screen. Acceptance is still unconfirmed.",vacant:"This issue is unassigned. Choose a person to take ownership.",clear:"No open blocking links visible. Release approval is still unconfirmed.",blocked:"There are open blocking links. Check the issue and its status on screen.",status:"The latest issue status is on screen."};function ye(n){let o=n.permissionsPolicy??n.featurePolicy,e=o?.features?.()??[];return["microphone","on-device-speech-recognition"].some(i=>e.includes(i)&&o.allowsFeature(i)===!1)}function we(n,{onFinal:o,onPartial:e,onStatus:i,onUnfinished:c,onPlayback:l}){let s,r=0,u="",w=0,C=!1,m=null,R="",h=0,f=!1,A=0;function N(){u&&C&&(R=u.slice(Math.max(0,A-95),A?A+25:120),h=Date.now()+1500),u="",C=!1}let D=()=>{let a=!!u,d=C;return N(),w++,a&&(m?(m.pause(),m=null):n.speechSynthesis?.cancel(),l?.(d?"cancelled":"withdrawn")),d};function S(a=""){r++;let d=s;s=null;try{d?.abort()}catch{}D(),R="",h=0,f&&c?.(),f=!1,e(""),i("off",a)}async function g(a){S();let d=r,k=n.SpeechRecognition||n.webkitSpeechRecognition,y="On-device speech is unavailable for this language or site. Type a turn below.";i("checking","");try{if(!k?.available)return S(y);let v=new k;if(!("processLocally"in v)||(v.processLocally=!0,v.processLocally!==!0))return S(y);let x=await k.available({langs:[a],processLocally:!0});if(d!==r)return;if(x==="downloadable"&&k.install){i("pack","This language needs a local speech pack. Install it or continue by typing.");return}if(x!=="available")return S(y);s=v,v.lang=a,v.continuous=!0,v.interimResults=!0;let q=()=>d===r&&s===v,P=-1,B=new Set;v.onstart=()=>{q()&&i("listening","")},v.onerror=I=>{q()&&S(I.error==="not-allowed"?"Microphone access denied. You can still type.":y)},v.onend=()=>{q()&&S("Listening ended. Restart to capture more.")},v.onresult=I=>{if(!q())return;let E="";for(let J=I.resultIndex;J<I.results.length;J++){let V=I.results[J],j=V[0].transcript.trim();if(J<=P)continue;V.isFinal&&(P=J);let H=me(j,u||(Date.now()<h?R:""),V.isFinal),b=V.isFinal&&B.delete(J);if(H==="echo"){b&&c?.();continue}if(H==="stop"&&u&&(V.isFinal||B.add(J),D()),!V.isFinal){E+=j;continue}if(j&&o(j,u),!q())return}f=!!E||B.size>0,e(E)},v.start()}catch{d===r&&S(y)}}async function p(a){S();let d=r,k=n.SpeechRecognition||n.webkitSpeechRecognition;i("installing","Downloading the speech pack. Your microphone stays off.");try{let y=await k.install({langs:[a],processLocally:!0});d===r&&S(y?"Language installed. Start listening when ready.":"Installation declined. You can still type.")}catch{d===r&&S("The browser could not install this language. You can still type.")}}function t(a,d,k){D();let y=n.speechSynthesis,v=y?.getVoices().find(E=>E.localService&&E.lang.split("-")[0]===d.split("-")[0]);Object.hasOwn(te,k)||(k=null);let x=v&&n.SpeechSynthesisUtterance;if(!x&&!(k&&n.Audio))return!1;u=a,A=0;let q=w,P=E=>{q===w&&(w++,m=null,N(),l?.(E))};function B(){if(q!==w||m)return;if(C||!k||!n.Audio){P("failed");return}u=te[k],A=0;let E=m=new n.Audio("./audio/"+k+".mp3");E.onplaying=()=>{q===w&&(C=!0,l?.("summary"))},E.onended=()=>P(C?"finished":"failed"),E.onerror=()=>P("failed"),E.play().catch(()=>P("failed"))}if(!x)return B(),!0;let I=new n.SpeechSynthesisUtterance(a);I.voice=v,I.lang=v.lang,I.onboundary=E=>{q===w&&Number.isInteger(E.charIndex)&&(A=E.charIndex)},I.onstart=()=>{q===w&&!m&&(C=!0,l?.("speaking"))},I.onerror=B,I.onend=()=>{if(!(q!==w||m)){if(!C){B();return}A=a.length,P("finished")}};try{y.speak(I)}catch{B()}return!0}return{start:g,stop:S,read:t,stopAudio:D,install:p}}async function ve({invoke:n,context:o}){let e=t=>document.getElementById(t);function i(t,a,d,k=""){let y=document.createElement(a);return y.textContent=d,y.className=k,t.append(y),y}function c(t,a,d,k=!1,y=""){let v=i(t,"button",a,y);return v.disabled=k,v.onclick=d,v}let l="off",s,r,u=!1,w=!1,C=0;if(ye(document)){for(let t of["listen","lang","status"])e(t).hidden=!0;e("privacy").textContent="This page blocks on-device listening. Connect Vivic Live, import a meeting or type below. No audio is sent to a cloud service."}let m=we(window,{onPlayback(t){if(t==="summary"){e("playback").textContent="Speaking summary… Full answer below.";return}e("playback").textContent={speaking:"Speaking…",finished:"Answer finished",cancelled:"Playback cancelled",withdrawn:"Cancelled before playback",failed:"Playback unavailable. Read the answer below."}[t]},onStatus(t,a){l=t,e("message").textContent=a,s&&h(s)},onFinal(t,a){f.accept(t,a)},onUnfinished(){f.unfinished()},onPartial(t){e("partial").textContent=t}});function R(t){let a=t.example;e("entry").hidden=!r||!!a,e("startup").hidden=!!r,e("reset").hidden=!r,e("reset").textContent=a?"Exit example":"Clear session",e("trial").hidden=!r||!a&&(t.turns.length>0||!!t.handoff||t.reading||t.posting||u||!!e("draft").value.trim()||!["off","pack"].includes(l)),e("trialTitle").textContent=["Try a release decision","1 of 2 · Initial plan","2 of 2 · Revised plan"][a],e("trialText").textContent=["Check two sample turns against "+(w?"simulated data":"this Jira issue")+". No microphone or comments.","Both platforms at 25%. Change the plan, even while the first check is running.","Only Android at 5%. The earlier plan is retired. Check the visible blockers before deciding."][a],e("trialAction").textContent=["Try read-only example","Interrupt with a correction","Start a new meeting"][a]}function h(t){s=t,R(t);let a=l==="listening"||l==="checking";e("install").hidden=l!=="pack",e("install").disabled=t.posting,e("listen").textContent=a?"Stop listening":"Start listening",e("listen").disabled=t.posting||l==="installing",e("lang").disabled=a||t.posting||l==="installing",e("status").className=a?"muted on":"muted",e("status").textContent=l==="listening"?"Listening":a?"Checking…":"Mic off",e("reset").disabled=t.posting,e("issues").disabled=t.posting,e("add").disabled=t.posting,e("draft").disabled=t.posting,e("importer").hidden=!!t.turns.length||!r,e("events").disabled=a||t.posting,e("count").textContent=t.turns.length+(t.turns.length===1?" turn":" turns"),e("phase").textContent=t.accepting?"Accepting":t.reading?"Checking handoff":t.posting?"Posting":t.checking?"Checking Jira":t.checked?"Review":t.selected?"Check required":"Waiting",e("notice").textContent=t.error||t.notice;let d=e("reply");if(d.replaceChildren(),d.hidden=!t.query,t.query){let{topic:b,index:U,zh:L}=t.query;if(i(d,"small","Relay · Turn "+U+" · "+(r||"No issue selected")),!r)i(d,"p","Choose an issue first, then ask again.");else if(t.checking||t.refreshing)i(d,"p",L?"正在核对 Jira…":"Checking Jira…");else if(t.evidence){let ne=F(t.evidence,b,L);i(d,"p",ne);let ie=i(d,"div","","row");c(ie,L?"朗读回答":"Read answer aloud",()=>{s.query===t.query&&s.evidence===t.evidence&&!s.refreshing&&!m.read(ne,L?"zh-CN":"en-US")&&(e("message").textContent="No local voice for this language.")}),c(ie,L?"停止朗读":"Stop reading",m.stopAudio)}else i(d,"p","No verified answer. Refresh Jira to try again.")}e("source").hidden=!r,e("refresh").disabled=t.refreshing||t.checking||t.posting;let k=e("facts"),y=t.evidence;if(k.replaceChildren(),y){i(k,"p",y.key+" · "+y.status),i(k,"p",y.appAssignee?F(y,"owner",!1):y.assignee==="Unassigned"?"No one is assigned to this issue.":"Assigned to "+y.assignee+". Assignment does not confirm a handoff.","muted"),y.pending.length||i(k,"p","No unresolved blocking links visible.");for(let b of y.pending)i(k,"p","Blocked by "+b.key+" · "+(b.status||"Unknown status"),"rule")}e("asof").textContent=t.refreshing||t.checking?"Checking Jira…":t.sourceError||(t.observedAt?"Checked at "+new Date(t.observedAt).toLocaleTimeString():"Refresh to check this issue."),e("receipt").textContent=t.receipt?"Last "+(w?"simulated ":"")+"comment · "+t.receipt:"";let v=e("transcript"),x=e("review");v.replaceChildren(),x.replaceChildren();let q={ack:"Acknowledgment",question:"Question",control:"Playback control",correction:"Possible correction",statement:"Statement"};for(let b of t.turns){let U=t.selected===b,L=i(v,"div","","turn"+(U?" selected":""));i(L,"small","#"+b.index+" · "+q[b.kind]),i(L,"p",b.text),b.replacedBy==="desk"?i(L,"small","Revised in Vivic Live. Restate the current plan here."):b.replacedBy?i(L,"small","Revised in turn "+b.replacedBy+". Restate this proposal to use it again."):b.invalidates&&b.text.length<=400?c(L,U?"Recheck Jira":"Check this turn",()=>{f.select(b.index),innerWidth<741&&e("right").scrollIntoView({block:"start"})},t.posting||!r||U&&t.checking):b.text.length>400&&i(L,"small","Shorten the proposal to 400 characters before reviewing.")}if(!t.selected){if(r&&!t.turns.length){let b=i(x,"div","","row");if(c(b,t.reading?"Checking handoff…":"Check latest handoff",()=>f.checkHandoff(),t.refreshing||t.reading||t.posting),t.handoff){let U=t.handoff;if(i(x,"h3",(w?"Simulation · ":"")+"Proposal · Comment "+U.commentId),i(x,"p",U.plan,"box"),i(x,"p","Acceptance records responsibility for this version only. It does not approve release or change the assignee.","muted"),U.acceptedAt)i(x,"p",U.assignee+" accepted · "+new Date(U.acceptedAt).toLocaleString());else if(U.canAccept){let L=i(x,"div","","row");c(L,w?"Simulate acceptance as Sam":"I accept this handoff",()=>{!["checking","listening"].includes(l)&&!e("draft").value.trim()&&f.checkHandoff(U)},a||t.refreshing||!!e("draft").value.trim(),"primary"),(a||e("draft").value.trim())&&i(x,"p","Finish listening and clear any unfinished text before accepting.")}else i(x,"p",U.reason);return}}i(x,"h3","Which plan should the team follow?"),i(x,"p",y?y.question:"Choose a work item and add a proposal to review it against Jira.");for(let[b,U]of[["01","Add a proposal by voice or text."],["02","Check it against visible Jira dependencies."],["03","Confirm the exact comment before posting."]]){let L=i(x,"div","","example");i(L,"b",b),i(L,"span",U)}i(x,"p","A new statement withdraws the previous preview. Nothing is posted automatically.","muted");return}let P=t.turns.find(b=>b.replacedBy===t.selected.index);if(P){i(x,"h3","What changed");let b=i(x,"div","","changes");i(b,"small","Superseded · Turn "+P.index),i(b,"p",P.text,"prior"),i(b,"small","Current · Turn "+t.selected.index),i(b,"p",t.selected.text,"current")}else i(x,"h3","Turn "+t.selected.index),i(x,"p",t.selected.text);if(t.checking&&i(x,"p","Checking Jira… You can keep talking.","muted"),!t.checked)return;let B=t.checked,I=B.review,E=(I.pending.length?"Blocked by "+I.pending[0].key+(I.pending.length>1?" and "+(I.pending.length-1)+" more. ":". "):"No unresolved blocking links visible. ")+I.question,J=i(x,"div","","row");c(J,"Read check aloud",()=>{s.checked===B&&!s.refreshing&&!m.read(E,"en-US")&&(e("message").textContent="No local English voice is available. Read the check below.")},t.refreshing),c(J,"Stop playback",m.stopAudio),i(x,"h3","Comment preview");let V=i(x,"div","","box");for(let b of I.lines)i(V,"p",b);if(t.example){i(x,"p","Read-only example · No comment will be posted.","muted");return}let j=!!e("draft").value.trim();i(x,"p",a?"Stop listening and review the proposal before posting.":j?"Add or clear your unfinished turn before posting.":"Everyone who can read this issue can see the comment.","muted");let H=i(x,"div","","row");c(H,w?"Simulate post":"Post proposal to "+r,()=>{!["checking","listening"].includes(l)&&!e("draft").value.trim()&&s.checked===B&&(m.stopAudio(),f.post(B))},a||j||t.posting||t.refreshing,"primary")}let f=ke((t,a)=>n(t,{...a,issueKey:r}),h,m.stopAudio),A=oe({invoke:n,room:f,voice:m,view:()=>s,show(t,a){u=a,R(s),e("pairCode").hidden=a,e("pair").textContent=a?"Disconnect":"Connect live",e("linkStatus").textContent=t,a||(e("autoRead").checked=e("deskRead").checked=!1)},speak(t,a,d){if((e("autoRead").checked||e("deskRead").checked)&&!document.hidden){e("playback").textContent="Preparing playback…";let k=a==="owner"?t.appAssignee?"app":t.assignee==="Unassigned"?"vacant":"person":a==="blockers"?t.pending.length?"blocked":"clear":"status";e("deskRead").checked?(e("playback").textContent="Routing summary to the paired desk",d(k).then(y=>{y?.ok||(e("playback").textContent="Desk summary unavailable")}).catch(()=>{e("playback").textContent="Desk summary unavailable"})):m.read(F(t,a,!1),"en-US",k)||(e("playback").textContent="No local voice available. Read the answer below.")}}});e("pair").onclick=()=>{let t=e("pairCode").value.trim();e("pairCode").value="",A.connect(r,t)},e("deskRead").onchange=()=>{e("deskRead").checked&&(e("autoRead").checked=!1,m.stopAudio())},e("autoRead").onchange=()=>{e("autoRead").checked&&(e("deskRead").checked=!1),m.stopAudio(),e("autoRead").checked&&window.speechSynthesis?.getVoices()},e("draft").oninput=()=>{s.handoff||s.checked?h(s):R(s)},e("listen").onclick=()=>["off","pack"].includes(l)?m.start(e("lang").value):m.stop(),e("install").onclick=()=>m.install(e("lang").value),e("lang").onchange=()=>m.stop();let N=()=>{r&&!document.hidden&&f.refresh()};e("refresh").onclick=N;function D(){A.disconnect(),C++,m.stop(),f.reset(),e("draft").value="",e("events").value="",e("fileError").textContent="",e("importer").open=!1}e("events").onchange=async()=>{let t=e("events").files[0],a=++C;if(t){e("events").value="",e("fileError").textContent="";try{if(t.size>48e3)throw Error("Choose a shorter excerpt, up to 12,000 characters.");let d=await t.text();a===C&&["off","pack"].includes(l)&&f.importEvents(d)}catch(d){a===C&&(e("fileError").textContent=d.message)}}},e("reset").onclick=()=>{D(),N()},e("trialAction").onclick=()=>{if(!(!r||e("trial").hidden)){if(s.example===2){D(),N(),e("draft").focus();return}C++,f.tryRelease(),s.example===2&&innerWidth<741&&e("right").scrollIntoView({block:"start"})}};for(let[t,a]of[["blockers","Relay, what is blocking us?"],["owner","Relay, who owns it?"]])e(t).onclick=()=>{r&&!s.posting&&f.accept(a)};document.querySelector("form").onsubmit=t=>{t.preventDefault();let a=e("draft").value;e("draft").value="",f.accept(a)};let S=Date.now(),g=()=>{S=Date.now()};document.addEventListener("input",g),document.addEventListener("click",g);let p=setInterval(()=>{(l==="listening"||Date.now()-S<3e5)&&s.observedAt&&Date.now()-s.observedAt>=6e4&&N()},15e3);window.addEventListener("pagehide",()=>{clearInterval(p),A.disconnect(),m.stop()}),document.addEventListener("visibilitychange",()=>{document.hidden?(e("deskRead").checked=e("autoRead").checked=!1,m.stop("Jira playback paused. A paired local microphone stays active until you end the session.")):(g(),N())}),e("retry").onclick=()=>window.location.reload();try{let t=await o();if(r=t.extension?.issue?.key,w=!!t.simulated,e("pairing").hidden=w,!r&&t.extension?.project?.key){let a=t.extension.project.key;e("key").textContent=a+" · Loading work items…",e("startupTitle").textContent="Loading work items…";let d=await n("meetingChoices",{});if(!d?.ok)throw Error();e("chooser").hidden=!d.issues.length,e("startupTitle").textContent=d.issues.length?"Choose a work item to begin":"No visible open work items",e("startupHelp").textContent=d.issues.length?"Try a read-only example or start your own meeting. Switching work items clears the current session.":"Open VIVIC Relay meeting from the actions menu of a Jira issue you can read.",e("retry").hidden=!!d.issues.length,e("key").textContent=a;for(let k of d.issues)i(e("issues"),"option",k.key+" · "+k.summary).value=k.key;e("issues").onchange=()=>{D(),r=e("issues").value,e("key").textContent=r||a,h(s),N()};return}if(!r)throw Error();e("key").textContent=(w?"Local demo · ":"")+r,h(s),N()}catch{e("key").textContent="Jira unavailable",e("startupTitle").textContent="Could not load Jira",e("startupHelp").textContent="Retry or open VIVIC Relay meeting from an issue you can read.",e("retry").hidden=!1}}var _="DEMO-248",O={plan:"Android only at 5%. Stop if checkout errors exceed 1%.",version:"1",acceptedAt:null};ve({context:async()=>({simulated:!0,extension:{issue:{key:_}}}),invoke:async(n,{plan:o,version:e})=>{if(await new Promise(c=>setTimeout(c,450)),n==="postRelay")return O={plan:o,version:String(Number(O.version)+1),acceptedAt:null},{ok:!0,commentId:O.version};let i={assignee:{displayName:"Sam",accountId:"demo"},status:{name:"In review"},issuelinks:[{type:{name:"Blocks"},inwardIssue:{key:"DEMO-319",fields:{status:{name:"QA pending",statusCategory:{key:"new"}}}}}]};if(n==="meetingEvidence")return{ok:!0,sourceId:"demo",evidence:W({key:_,fields:i})};if(n==="acceptHandoff"||n==="readHandoff"){if(n==="acceptHandoff"){if(e!==O.version)return{ok:!1};O.acceptedAt??=new Date().toISOString()}return{ok:!0,...O,sourceId:"demo",commentId:O.version,evidence:W({key:_,fields:i}),canAccept:!O.acceptedAt,assignee:"Sam"}}return{ok:!0,sourceId:"demo",revision:"local",review:he({key:_,fields:i},o)}}});})();
+</script><details><summary>Vivic Live · Apache 2.0 license</summary><pre>                                 Apache License
+                           Version 2.0, January 2004
+                        http://www.apache.org/licenses/
+
+   TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
+
+   1. Definitions.
+
+      "License" shall mean the terms and conditions for use, reproduction,
+      and distribution as defined by Sections 1 through 9 of this document.
+
+      "Licensor" shall mean the copyright owner or entity authorized by
+      the copyright owner that is granting the License.
+
+      "Legal Entity" shall mean the union of the acting entity and all
+      other entities that control, are controlled by, or are under common
+      control with that entity. For the purposes of this definition,
+      "control" means (i) the power, direct or indirect, to cause the
+      direction or management of such entity, whether by contract or
+      otherwise, or (ii) ownership of fifty percent (50%) or more of the
+      outstanding shares, or (iii) beneficial ownership of such entity.
+
+      "You" (or "Your") shall mean an individual or Legal Entity
+      exercising permissions granted by this License.
+
+      "Source" form shall mean the preferred form for making modifications,
+      including but not limited to software source code, documentation
+      source, and configuration files.
+
+      "Object" form shall mean any form resulting from mechanical
+      transformation or translation of a Source form, including but
+      not limited to compiled object code, generated documentation,
+      and conversions to other media types.
+
+      "Work" shall mean the work of authorship, whether in Source or
+      Object form, made available under the License, as indicated by a
+      copyright notice that is included in or attached to the work
+      (an example is provided in the Appendix below).
+
+      "Derivative Works" shall mean any work, whether in Source or Object
+      form, that is based on (or derived from) the Work and for which the
+      editorial revisions, annotations, elaborations, or other modifications
+      represent, as a whole, an original work of authorship. For the purposes
+      of this License, Derivative Works shall not include works that remain
+      separable from, or merely link (or bind by name) to the interfaces of,
+      the Work and Derivative Works thereof.
+
+      "Contribution" shall mean any work of authorship, including
+      the original version of the Work and any modifications or additions
+      to that Work or Derivative Works thereof, that is intentionally
+      submitted to Licensor for inclusion in the Work by the copyright owner
+      or by an individual or Legal Entity authorized to submit on behalf of
+      the copyright owner. For the purposes of this definition, "submitted"
+      means any form of electronic, verbal, or written communication sent
+      to the Licensor or its representatives, including but not limited to
+      communication on electronic mailing lists, source code control systems,
+      and issue tracking systems that are managed by, or on behalf of, the
+      Licensor for the purpose of discussing and improving the Work, but
+      excluding communication that is conspicuously marked or otherwise
+      designated in writing by the copyright owner as "Not a Contribution."
+
+      "Contributor" shall mean Licensor and any individual or Legal Entity
+      on behalf of whom a Contribution has been received by Licensor and
+      subsequently incorporated within the Work.
+
+   2. Grant of Copyright License. Subject to the terms and conditions of
+      this License, each Contributor hereby grants to You a perpetual,
+      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+      copyright license to reproduce, prepare Derivative Works of,
+      publicly display, publicly perform, sublicense, and distribute the
+      Work and such Derivative Works in Source or Object form.
+
+   3. Grant of Patent License. Subject to the terms and conditions of
+      this License, each Contributor hereby grants to You a perpetual,
+      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+      (except as stated in this section) patent license to make, have made,
+      use, offer to sell, sell, import, and otherwise transfer the Work,
+      where such license applies only to those patent claims licensable
+      by such Contributor that are necessarily infringed by their
+      Contribution(s) alone or by combination of their Contribution(s)
+      with the Work to which such Contribution(s) was submitted. If You
+      institute patent litigation against any entity (including a
+      cross-claim or counterclaim in a lawsuit) alleging that the Work
+      or a Contribution incorporated within the Work constitutes direct
+      or contributory patent infringement, then any patent licenses
+      granted to You under this License for that Work shall terminate
+      as of the date such litigation is filed.
+
+   4. Redistribution. You may reproduce and distribute copies of the
+      Work or Derivative Works thereof in any medium, with or without
+      modifications, and in Source or Object form, provided that You
+      meet the following conditions:
+
+      (a) You must give any other recipients of the Work or
+          Derivative Works a copy of this License; and
+
+      (b) You must cause any modified files to carry prominent notices
+          stating that You changed the files; and
+
+      (c) You must retain, in the Source form of any Derivative Works
+          that You distribute, all copyright, patent, trademark, and
+          attribution notices from the Source form of the Work,
+          excluding those notices that do not pertain to any part of
+          the Derivative Works; and
+
+      (d) If the Work includes a "NOTICE" text file as part of its
+          distribution, then any Derivative Works that You distribute must
+          include a readable copy of the attribution notices contained
+          within such NOTICE file, excluding those notices that do not
+          pertain to any part of the Derivative Works, in at least one
+          of the following places: within a NOTICE text file distributed
+          as part of the Derivative Works; within the Source form or
+          documentation, if provided along with the Derivative Works; or,
+          within a display generated by the Derivative Works, if and
+          wherever such third-party notices normally appear. The contents
+          of the NOTICE file are for informational purposes only and
+          do not modify the License. You may add Your own attribution
+          notices within Derivative Works that You distribute, alongside
+          or as an addendum to the NOTICE text from the Work, provided
+          that such additional attribution notices cannot be construed
+          as modifying the License.
+
+      You may add Your own copyright statement to Your modifications and
+      may provide additional or different license terms and conditions
+      for use, reproduction, or distribution of Your modifications, or
+      for any such Derivative Works as a whole, provided Your use,
+      reproduction, and distribution of the Work otherwise complies with
+      the conditions stated in this License.
+
+   5. Submission of Contributions. Unless You explicitly state otherwise,
+      any Contribution intentionally submitted for inclusion in the Work
+      by You to the Licensor shall be under the terms and conditions of
+      this License, without any additional terms or conditions.
+      Notwithstanding the above, nothing herein shall supersede or modify
+      the terms of any separate license agreement you may have executed
+      with Licensor regarding such Contributions.
+
+   6. Trademarks. This License does not grant permission to use the trade
+      names, trademarks, service marks, or product names of the Licensor,
+      except as required for reasonable and customary use in describing the
+      origin of the Work and reproducing the content of the NOTICE file.
+
+   7. Disclaimer of Warranty. Unless required by applicable law or
+      agreed to in writing, Licensor provides the Work (and each
+      Contributor provides its Contributions) on an "AS IS" BASIS,
+      WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
+      implied, including, without limitation, any warranties or conditions
+      of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A
+      PARTICULAR PURPOSE. You are solely responsible for determining the
+      appropriateness of using or redistributing the Work and assume any
+      risks associated with Your exercise of permissions under this License.
+
+   8. Limitation of Liability. In no event and under no legal theory,
+      whether in tort (including negligence), contract, or otherwise,
+      unless required by applicable law (such as deliberate and grossly
+      negligent acts) or agreed to in writing, shall any Contributor be
+      liable to You for damages, including any direct, indirect, special,
+      incidental, or consequential damages of any character arising as a
+      result of this License or out of the use or inability to use the
+      Work (including but not limited to damages for loss of goodwill,
+      work stoppage, computer failure or malfunction, or any and all
+      other commercial damages or losses), even if such Contributor
+      has been advised of the possibility of such damages.
+
+   9. Accepting Warranty or Additional Liability. While redistributing
+      the Work or Derivative Works thereof, You may choose to offer,
+      and charge a fee for, acceptance of support, warranty, indemnity,
+      or other liability obligations and/or rights consistent with this
+      License. However, in accepting such obligations, You may act only
+      on Your own behalf and on Your sole responsibility, not on behalf
+      of any other Contributor, and only if You agree to indemnify,
+      defend, and hold each Contributor harmless for any liability
+      incurred by, or claims asserted against, such Contributor by reason
+      of your accepting any such warranty or additional liability.
+
+   END OF TERMS AND CONDITIONS
+
+   APPENDIX: How to apply the Apache License to your work.
+
+      To apply the Apache License to your work, attach the following
+      boilerplate notice, with the fields enclosed by brackets "[]"
+      replaced with your own identifying information. (Don't include
+      the brackets!)  The text should be enclosed in the appropriate
+      comment syntax for the file format. We also recommend that a
+      file or class name and description of purpose be included on the
+      same "printed page" as the copyright notice for easier
+      identification within third-party archives.
+
+   Copyright 2026 EC Studio / Vivic Live Contributors
+
+   Licensed under the Apache License, Version 2.0 (the "License");
+   you may not use this file except in compliance with the License.
+   You may obtain a copy of the License at
+
+       http://www.apache.org/licenses/LICENSE-2.0
+
+   Unless required by applicable law or agreed to in writing, software
+   distributed under the License is distributed on an "AS IS" BASIS,
+   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+   See the License for the specific language governing permissions and
+   limitations under the License.
+</pre></details></body></html>

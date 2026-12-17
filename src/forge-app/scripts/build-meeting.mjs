@@ -1,6 +1,7 @@
 import { build } from 'esbuild';
 import {readFileSync,writeFileSync,mkdirSync,copyFileSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
+import {createHash} from 'node:crypto';
 const base=fileURLToPath(new URL('..',import.meta.url));
 const demo=process.argv.includes('--demo');
 const dir=base+(demo?'../../outputs/relay-room':'resources/relay');
@@ -17,3 +18,20 @@ copyFileSync(base+'src/vivic/LICENSE',dir+'/LICENSE');
 if(process.argv.includes('--check')){
   if(readFileSync(out,'utf8').replace(/\r\n/g,'\n')!==js)throw Error('Rebuild with node scripts/build-meeting.mjs');
 }else writeFileSync(out,js);
+
+if(demo){
+  // Ship the same simulated adapters and UI in a file that also works on file://.
+  const read=name=>readFileSync(dir+'/'+name,'utf8').replace(/\r\n?/g,'\n');
+  const css=read('room.css')+'\n.controls,#privacy,#install{display:none!important}';
+  const script=js.replace(/\r\n?/g,'\n').replace(/<\/script/gi,'<\\/script');
+  const hash=value=>"'sha256-"+createHash('sha256').update(value).digest('base64')+"'";
+  const policy="default-src 'none'; base-uri 'none'; form-action 'none'; style-src "+hash(css)+"; script-src "+hash(script);
+  const assets='<link rel="stylesheet" href="./room.css"><script defer src="./room.js"></script>';
+  const page=read('index.html');
+  if(!page.includes(assets)||!page.includes('</body>'))throw Error('Unexpected room template');
+  const html=page.replace(assets,()=>`<meta http-equiv="Content-Security-Policy" content="${policy}"><style>${css}</style>`)
+    .replaceAll('Connecting to Jira…','Loading offline example…')
+    .replace('</body>',()=>`<script>${script}</script></body>`);
+  const license=read('LICENSE').replaceAll('&','&amp;').replaceAll('<','&lt;');
+  writeFileSync(dir+'/VIVIC-Relay.html',html.replace('</body>',()=>`<details><summary>Vivic Live · Apache 2.0 license</summary><pre>${license}</pre></details></body>`));
+}
