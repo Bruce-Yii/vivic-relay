@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en" translate="no"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="desk" content="DESK_NONCE"><title>Vivic Live · Meeting desk</title>
+<link rel="stylesheet" href="/desk.css"><script defer src="/desk.js"></script></head>
+<body><main>
+<header><strong><svg viewBox="0 0 36 28" aria-hidden="true"><path d="M3 11v6m6-12v18m6-21v24m6-17v10m6-13v16m6-11v6"/></svg>Vivic Live</strong><span id="status" role="status">Checking Jira…</span></header>
+<section>
+<div class="line"><h1 id="title">Meeting desk</h1><time id="clock">00:00</time></div>
+<div id="meter" aria-hidden="true"></div>
+<p id="playback" role="status"></p>
+<p id="hint">Keep Jira visible in another window. Only commands go to Forge. Audio stays on this computer.</p>
+<div id="setup"><label><input id="consent" type="checkbox"> Everyone agrees to live transcription.</label></div>
+<div class="actions"><button disabled id="start">Start microphone</button><button disabled id="mute" hidden>Mute</button>
+<button disabled id="file">Choose audio</button><input hidden type="file" id="audio" accept="audio/*">
+<button hidden id="play">Start replay</button>
+<button disabled id="end">End session</button></div>
+<p id="effects">English · Up to 9 minutes · No audio recording</p>
+</section>
+<aside><b>Try asking</b><p>“Hey Relay, what is blocking us?”</p><p>“Who owns it?” · “Wait” · “Stop”</p></aside>
+<div class="line"><h2>Live transcript</h2><span id="count">0 turns</span></div>
+<div id="partial"></div><ol id="turns"></ol>
+</main></body></html>

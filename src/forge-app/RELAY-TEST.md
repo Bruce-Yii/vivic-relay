@@ -1,0 +1,89 @@
+# Meeting handoff · Development test guide
+
+This feature is in the Forge development build. The production installation link still delivers the previous product. Use a test issue you can read and comment on. No microphone or external API key is needed for this text workflow.
+
+## Meeting desk with browser echo cancellation
+
+Run `./scripts/start-vivic.ps1 -Mode Desk` from the repository root. Pair the code on your selected issue and press Enter in the terminal. Open the printed loopback URL in a separate browser window. Keep Jira visible for spoken answers.
+
+For a file, choose **Choose audio → Start replay**. For live English speech, obtain everyone's consent before ticking the box and choosing **Start microphone**. The desk checks echo cancellation before streaming. Use **Mute** for breaks. **End session** stops local input immediately. Then click **Disconnect** in Jira. A Jira disconnect alone is detected on the next connection check. Switching tabs silences Jira playback but leaves the paired microphone running.
+
+The earlier direct sound-card mode has no browser echo cancellation. Use the desk for a live meeting. Only commands go to the Forge receiver. The default mode keeps Jira replies on the Jira page. For local interruption, select **Play interruptible summaries on the paired desk** in Jira. This lets the paired device retrieve one fixed category per verified question (app account, person, unassigned, clear, blocked or status). It plays bundled audio locally. No issue keys, names or free text are returned. The desk pauses on sustained speech and can resume after an acknowledgment. End the desk session to stop audio immediately, including when Jira is hidden. [Setup and test evidence](../../docs/RELAY-SPEECH-TEST.md).
+
+## Pair a local Vivic Live sender
+
+On the prepared Windows development machine, run `./scripts/start-vivic.ps1` from the repository root. Select an issue, expand **Connect Vivic Live**, enter the new sender code and choose **Connect live**. Wait for **Listening for Vivic commands**, then press Enter in the terminal. Keep the Jira tab visible. The default demonstration sends synthetic speech through local recognition. The Forge trigger accepts commands only. It cannot post a comment or accept work. Only the optional desk summary can return a fixed category. The signed-in page checks the issue on each question.
+
+Check **MOBL-71** for the blocker and owner, then disconnect and repeat with a fresh code on **MOBL-73**. Compare the answers with each issue's current fields. The standalone offline review kit has no live connection. The optional microphone mode requires consent from everyone present. Press Ctrl+C in the terminal to stop capture, then disconnect the page. Closing the page alone does not stop the local microphone.
+
+## Access and first run
+
+Use a disposable issue on your own development site.
+
+After installation on a fresh site, open an issue from its project and check the meeting title and issue key. Verify the listed assignee and visible blockers against Jira, then repeat from the project page. Record the installed version, site, issue key and both outcomes. A missing meeting action on the older production build is expected.
+
+If Jira blocks local recognition, the meeting displays an explanation in place of **Start listening**. Import **David-hey.jsonl** from the review kit. Expect seven turns and one selectable proposal. Check turn 2. Only Android at 5% should appear in the preview. Add “Wait, cancel the rollout.” Verify that the preview disappears. No comment is needed.
+
+## Live meeting window
+
+From the project navigation open **VIVIC Relay** and select a recent open work item. Changing the issue clears the session. Alternatively, open **VIVIC Relay meeting** from the issue actions menu. Issue actions always use the issue you opened. The project view shows up to 50 open issues.
+
+Before typing, check **Jira evidence** for the issue status, assignee, visible blockers and last check time. This read sends the issue key alone. Refresh is automatic while the window is visible and active, roughly every 60–75 seconds after a successful read. It pauses after five idle minutes unless listening. Use **Refresh** to check sooner. A changed source or failed refresh withdraws the preview. Jira is checked again on submission.
+
+1. Type "Both platforms at 25%" and choose **Add turn → Check this turn**. The resolver reads the current issue as you. The preview contains the proposal and one follow-up question. Only post on a test issue where you are authorized to comment.
+2. Add "Okay" while the check is open. The preview should remain. Add "Wait, Android only at 5%". The old preview should disappear. Select this new turn, check the assignee and the visible blocking links, and compare the comment preview. A selected turn is quoted as entered, with no inferred owner or implied approval.
+3. Optional voice path: after participants consent, choose English or Chinese. **Start listening** checks for browser support for on-device recognition. If offered, **Download speech pack** installs the browser language data only after your click. Start listening separately after installation. A missing browser capability or iframe policy may prevent recognition. No cloud speech fallback is used.
+4. Interim words are tentative. Only completed turns reach the transcript. **Read check aloud** uses a local English voice and names the first blocker, counts the others and asks one follow-up question. Use it only if everyone listening may hear that issue key. A recognized interruption stops playback. Text can always be entered without recording. Stop listening and check the final turn before posting. Stopping discards unfinished speech. Hiding the window stops audio.
+5. The local example under outputs/relay-room uses simulated Jira results. Run node scripts/build-meeting.mjs --demo from src/forge-app to rebuild it. For the Forge bundle, run node scripts/build-meeting.mjs before npm run verify. The compiled Forge bundle contains no sample project data.
+
+## Two-person handoff
+
+Use two human accounts that can see the same test issue and blocking links. A different view of the dependencies requires a fresh check. Assign it to the receiving teammate before the proposing teammate posts. The app never changes the assignment.
+
+1. On an authorized test issue, the proposer checks the exact proposal and posts it. Save the returned comment ID. If tracking is unavailable, inspect Jira before doing anything else. Do not post again to recover the receipt.
+2. The second user opens an empty meeting for that issue or the Relay issue panel and chooses **Check latest handoff**. Confirm the comment ID, proposal, current assignee and blocking links. Previous versions of the app did not index proposals.
+3. Only the assigned teammate who did not post the proposal should see **I accept this handoff**. This saves responsibility for this version in Forge. It does not authorize a rollout or post a Jira comment.
+4. Both users should check again and see the same timestamp. Change the proposal or assignee on a test issue and check again. The old acceptance must not carry over. A newer comment, a different issue version, a visibility mismatch or a changed blocking link also requires a fresh review.
+5. In the offline demo, choose **Simulate acceptance as Sam**. After simulating a new proposal, clear the session and check again. Reloading the page resets all simulated data.
+
+## Cross-check in Rovo
+
+Select **VIVIC Relay** in Rovo. The earlier production agent is named Context Card Agent. Ask “Who accepted the latest VIVIC Relay handoff on PROJ-142, and what is blocking it?” Substitute your actual key. Compare its answer with **Check latest handoff** on the same issue.
+
+- Before a proposal exists, expect no verified acceptance. The agent may still show the current assignee and visible blockers.
+- After the assigned teammate accepts, compare the proposal, Jira comment ID and acceptance timestamp. Ask again without naming the issue.
+- After a change, the agent should request a fresh review or report an unverified handoff. It must not repeat the previous proposal as current. Even an automated edit that advances Jira's update timestamp can require a fresh review.
+- The agent may describe how to accept work. Only the designated teammate can accept in the meeting window or issue panel. Release approval remains a separate decision.
+
+## Issue panel and transcript import
+
+For the **project meeting window**, choose a work item in an empty session. Expand **Import a VIVIC meeting** and pick a single-session JSONL file. The two synthetic excerpts under outputs/relay-speech are suitable. The importer accepts up to 12,000 characters and 200 completed turns. It ignores assistant output and leaves past questions and playback commands inactive. A correction retires earlier proposals. Select turn 2 in David.jsonl to review the 5% plan. No comment is sent by importing or reviewing.
+
+Ask **Hey Relay, what is blocking us?** and then **Who owns it?** within 30 seconds. The second question uses the same issue. The reply uses the current Jira user's visible links and assignment. Acknowledgments keep the context. A new statement or an unrelated question ends it. To ask after a missed wake word use the question buttons under **Jira evidence**. Do not read restricted details aloud to a mixed audience.
+
+For the **issue panel**, use the following pasted excerpt.
+
+1. Open the development installation of Context Card in a Jira issue. Choose **Review a meeting decision → Use meeting notes**.
+2. Paste the following four lines as one excerpt. Replace the platform or percentages to try another plan.
+
+```text
+Maya: Release Android and iOS to 25%.
+Leo: Wait, only Android at 5%.
+Sam: Sounds good!
+Who will monitor the release?
+```
+
+3. Select **Find possible decisions**. Expect two candidates, with Leo's correction first. The positive acknowledgment and question should be excluded. Choose the correction. Check the text before proceeding. A proposal may contain confidential material or a speaker label. Edit it for the intended readers.
+4. Choose **Check Jira and preview**. Verify the current assignee and visible blockers. These are observations, not authorization. Change the proposal while a check is running. The old preview must disappear. Run the check again.
+5. To test stale data, change the issue in another session before confirming the proposal. Expect a new review request if the Jira version changed. Only submit a test comment on an authorized test issue. Check the returned comment ID and compare the body with the preview. No assignment or deployment should occur.
+6. If no one has discussed a highest-priority issue with no acceptance criteria, a generated proposal alone should not remove the missing-discussion hint. Refresh and check the result.
+
+## VIVIC input
+
+Each line may instead contain a complete VIVIC wire event, or a log record from one session. Use one format per excerpt. Only final user turns become candidates. An example wire event is shown below.
+
+```json
+{"action":"input.transcript.done","data":{"turn":"u1","text":"Wait, Android only at 5%."}}
+```
+
+The panel processes pasted excerpts up to 12,000 characters and 200 final turns. Candidate matching is heuristic. Confirm the wording yourself. It does not listen to the microphone or infer speaker identity. The local integration probe in the repository uses the upstream RealtimeSession with a simulated recognizer and model. It does not exercise live audio, production credentials or Jira writes.

@@ -1,0 +1,13 @@
+node_modules/
+work/
+outputs/
+.forge/
+.env*
+*.orig
+*.log
+__pycache__/
+*.pyc
+*.pem
+*.key
+*.wav
+*.jsonl

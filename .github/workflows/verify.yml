@@ -1,0 +1,21 @@
+name: Verify Relay
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci --no-audit --no-fund
+        working-directory: src/forge-app
+      - run: npm run verify
+        working-directory: src/forge-app
+      - run: node --test scripts/vivic-desk.test.mjs scripts/vivic-floor.test.mjs
+      - run: node src/forge-app/scripts/build-meeting.mjs --demo

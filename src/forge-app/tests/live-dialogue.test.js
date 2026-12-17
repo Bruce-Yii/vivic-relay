@@ -1,0 +1,176 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {makeRoom} from '../src/live/room.js';
+import {duringPlayback,intent,answer} from '../src/live/dialogue.js';
+import {localVoice,speechBlocked} from '../src/live/voice.js';
+
+test('Jira can allow microphone while denying local speech recognition',()=>{
+  const policy={features:()=>['microphone','on-device-speech-recognition'],allowsFeature:name=>name==='microphone'};
+  assert.equal(speechBlocked({featurePolicy:policy}),true);
+  assert.equal(speechBlocked({permissionsPolicy:{...policy,features:()=>['microphone']}}),false);
+  assert.equal(speechBlocked({}),false);
+  assert.equal(intent('Hey Relay, what is blocking us?',false),intent('Relay, what is blocking us?',false));
+  assert.equal(intent('Really, what is blocking us?',false),null);
+});
+
+const evidence={key:'APP-7',assignee:'Unassigned',status:'Open',pending:[{key:'APP-3',status:'Testing'}]};
+const result={ok:true,sourceId:'before',evidence};
+function setup(read=()=>result){
+  let state,clock=1000,stops=0;
+  const calls=[];
+  const room=makeRoom((name,args)=>{
+    calls.push([name,args]);
+    if(name==='meetingEvidence')return read();
+    if(name==='reviewRelay')return {...result,revision:'preview',review:{...evidence,plan:args.plan}};
+    throw Error('Unexpected write');
+  },s=>state=s,()=>stops++,()=>clock);
+  return {room,calls,get state(){return state;},get stops(){return stops;},advance:n=>clock+=n};
+}
+
+test('partial barge-in ignores long acknowledgments, suppresses own echo and yields on a correction',()=>{
+  const spoken='Blocked by APP-3. Which dependency must clear before this plan can proceed?';
+  for(const fragment of ['嗯','嗯，那','嗯，那还挺好','嗯，那还挺好的','Sounds','Sounds good.']){
+    assert.equal(duringPlayback(fragment,spoken,false),'keep');
+  }
+  assert.equal(duringPlayback('Which dependency must clear',spoken,true),'echo');
+  for(const fragment of ['等等','Wait','停','Hold on','Who owns it?'])assert.equal(duringPlayback(fragment,spoken,false),'stop');
+});
+
+test('speech engine cancels on partial correction, finalizes only once, filters trailing playback',async()=>{
+  const finals=[],spoken=[],partial=[];
+  let engine,cancelled=0;
+  class Recognition{
+    processLocally=false;
+    static async available(){return 'available';}
+    start(){engine=this;this.onstart();}
+  }
+  const host={SpeechRecognition:Recognition,SpeechSynthesisUtterance:class{},
+    speechSynthesis:{cancel(){cancelled++;},speak:u=>spoken.push(u),getVoices:()=>[{localService:true,lang:'en-US'}]}};
+  const v=localVoice(host,{onStatus(){},onFinal:t=>finals.push(t),onPartial:t=>partial.push(t)});
+  await v.start('en-US');
+  const send=(text,isFinal,index=0)=>engine.onresult({resultIndex:index,results:{length:index+1,[index]:{0:{transcript:text},isFinal}}});
+  v.read('Blocked by APP-3. Which dependency must clear?','en-US');
+  spoken[0].onstart();
+  send('Sounds good',false);
+  assert.equal(cancelled,0);
+  send('Wait',false);
+  assert.equal(cancelled,1);
+  assert.equal(partial.at(-1),'Wait');
+  assert.deepEqual(finals,[]);
+  send('Wait, Android only.',true);
+  send('Wait, Android only.',true);
+  send('Which dependency must clear?',true,1);
+  assert.deepEqual(finals,['Wait, Android only.']);
+});
+
+test('direct request and unaddressed follow-up recheck only the issue, preserving the preview',async()=>{
+  const f=setup();
+  f.room.accept('Both at 25%');
+  await f.room.select(1);
+  const before=f.state.checked;
+  await f.room.accept('Relay, what’s blocking us?');
+  assert.equal(answer(f.state.evidence,f.state.query.topic,false),'Blocked by APP-3 · Testing');
+  f.room.accept('嗯，那还挺好的');
+  f.advance(29000);
+  await f.room.accept('Who owns it?');
+  assert.equal(answer(f.state.evidence,f.state.query.topic,false),'APP-7 is unassigned.');
+  assert.equal(f.state.checked,before);
+  assert.deepEqual(f.calls.slice(1),[['meetingEvidence',{}],['meetingEvidence',{}]]);
+  f.advance(30001);
+  await f.room.accept('Who owns it?');
+  assert.equal(f.state.query,null);
+  assert.equal(f.calls.length,3);
+});
+
+test('an unrelated question cannot wake Relay, a new statement retires late answers',async()=>{
+  const pending=Promise.withResolvers();
+  const f=setup(()=>pending.promise);
+  f.room.accept('Who owns it?');
+  assert.equal(f.calls.length,0);
+  const old=f.room.accept('助手，查一下阻塞项');
+  assert.equal(f.state.query.topic,'blockers');
+  f.room.accept('等等，改为 5%');
+  pending.resolve(result);
+  await old;
+  assert.equal(f.state.query,null);
+  assert.equal(f.state.evidence.key,'APP-7');
+  assert.equal(f.state.turns[0].kind,'correction');
+  assert.equal(intent('谁负责？',false),null);
+  assert.equal(intent('谁负责？',true),'owner');
+  assert.equal(intent('Relay, post this now!',true),null);
+});
+
+test('stop is playback control only and cannot be selected for posting',async()=>{
+  const f=setup();
+  f.room.accept('Wait, Android only.');
+  await f.room.select(1);
+  const stops=f.stops,before=f.state.checked;
+  f.room.accept('Stop.');
+  assert.equal(f.stops,stops+1);
+  await f.room.select(2);
+  assert.equal(f.state.checked,before);
+  assert.equal(f.calls.length,1);
+});
+
+test('VIVIC import orders finals, skips output and old commands, and never calls Jira by itself',()=>{
+  const f=setup();
+  const event=(turn,text)=>({action:'input.transcript.done',data:{text,turn}});
+  const rows=[event('u201','Wait, 5%'),event('u198','25%'),event('u202','Stop.'),
+    {action:'output.transcript.done',data:{text:'Not a user'}},event('u203','Relay, who owns it?')];
+  f.room.importEvents(rows.map(x=>JSON.stringify(x)).join('\n'));
+  assert.equal(f.calls.length,0);
+  assert.equal(f.state.query,null);
+  assert.deepEqual(f.state.turns.filter(t=>t.invalidates&&!t.replacedBy).map(t=>t.text),['Wait, 5%']);
+  assert.equal(f.state.turns.at(-1).replacedBy,201);
+  f.room.accept('Okay');
+  assert.equal(f.state.turns[0].index,204);
+  assert.throws(()=>f.room.importEvents('{}'),/Clear/);
+});
+
+test('invalid imports leave a clean session and do not overwrite previous meetings',()=>{
+  const f=setup();
+  for(const data of ['not events','{}','{"action":"input.transcript.done","data":{}}','{'.repeat(12001)]){
+    assert.throws(()=>f.room.importEvents(data));
+    assert.equal(f.state.turns.length,0);
+  }
+  f.room.accept('New proposal');
+  assert.equal(f.state.turns[0].index,1);
+});
+
+test('a partial interruption followed by a near-echo final cannot preserve an old review',async()=>{
+  let engine;
+  class Recognition{
+    processLocally=false;
+    static async available(){return 'available';}
+    start(){engine=this;this.onstart();}
+  }
+  const host={SpeechRecognition:Recognition,SpeechSynthesisUtterance:class{},
+    speechSynthesis:{cancel(){},speak(){},getVoices:()=>[{localService:true,lang:'en-US'}]}};
+  const f=setup();
+  f.room.accept('Android 25%');
+  await f.room.select(1);
+  const previous=f.state.checked;
+  const v=localVoice(host,{onStatus(){},onPartial(){},onFinal:t=>f.room.accept(t),onUnfinished:f.room.unfinished});
+  await v.start('en-US');
+  v.read('Blocked by APP-3. Which dependency must clear before this plan can proceed?','en-US');
+  const send=(text,isFinal)=>engine.onresult({resultIndex:0,results:[{0:{transcript:text},isFinal}]});
+  send('Wait',false);
+  send('Blocked by APP-4 instead',true);
+  v.stop();
+  await f.room.post(previous);
+  assert.equal(f.state.checked,null);
+  assert.equal(f.calls.length,1);
+});
+
+test('long acknowledgments leave a follow-up open and an explicit new question takes the floor',async()=>{
+  const f=setup();
+  await f.room.accept('Hey Relay, what is blocking us?');
+  await f.room.accept('Yeah, that sounds good to me.');
+  assert.equal(f.state.turns[0].kind,'ack');
+  assert.equal(f.state.query.topic,'blockers');
+  assert.equal(duringPlayback('Who owns it?', 'Who owns it?',true),'echo');
+  assert.equal(duringPlayback('Who owns it?', 'We need to confirm who owns it.',true),'stop');
+  await f.room.accept('Who owns it?');
+  assert.equal(f.state.query.topic,'owner');
+  assert.equal(f.calls.length,2);
+});

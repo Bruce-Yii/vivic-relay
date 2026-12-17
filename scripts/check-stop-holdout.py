@@ -1,0 +1,58 @@
+"""Additional speaker-disjoint smoke test. Report errors, do not tune on this set."""
+import hashlib, io, runpy, sys, re
+from pathlib import Path
+import numpy as np
+from stop_score import detect
+from overlap_stop import overlap_stop
+data=runpy.run_path(str(Path(__file__).with_name('check-stream-overlap.py')))
+z,word=data['z'],data['word']
+seen=set('004ae714 00f0204f 012c8314 b87bdb22 97f4c236 563aa4e6'.split())
+def take(label):
+    out=[]
+    for p in sorted(z.namelist()):
+        if not p.startswith('mini_speech_commands/'+label+'/') or not p.endswith('.wav'):continue
+        who=p.split('/')[-1].split('_')[0]
+        if who in seen or int(hashlib.sha1(who.encode()).hexdigest()[:4],16)%10:continue
+        seen.add(who)
+        out.append(word(p.split('/',1)[1]))
+        if len(out)==15:return out
+    raise ValueError('insufficient speakers')
+if '--full' in sys.argv:
+    decode=runpy.run_path(str(Path(__file__).with_name('vivic-asr.py')))['decode']
+extra='--extra' in sys.argv
+if extra:
+    # Consume the entire original regression cohort before reserving new pairs.
+    for kind in ('stop','yes','stop','yes','left'):take(kind)
+    if '--replay' in sys.argv:raise SystemExit('Generate regression fixtures without --extra')
+for label in (['overlap','yes'] if extra else ['stop','yes','overlap','other']):
+
+    if extra and label=='yes':
+        # The same partners alone test false positives.
+        words=others
+    else:
+        words=take({'overlap':'stop','other':'left'}.get(label,label))
+    others=take('yes') if label=='overlap' else None
+    hits=[]; fallback=0; repaired=[]
+    if label=='overlap' and '--replay' in sys.argv:
+        import soundfile as sf
+        replay,sr=sf.read(data['work']/'room-late.wav')
+    for i,x in enumerate(words):
+        mix=np.zeros(32000)
+        mix[6400:6400+len(x)]=x
+        if others:
+            y=others[i]
+            start=6400-(i%5+1)*800 if extra else 4000
+            mix[start:start+len(y)]+=y
+            if '--replay' in sys.argv and i in (0,7,10):
+                t={0:22,7:41,10:60}[i]
+                idx=t*16000-6400
+                replay[idx:idx+32000]=mix.clip(-1,1)
+        times=list(detect(io.BytesIO((mix.clip(-1,1)*32767).astype('<i2').tobytes())))
+        hits.append(bool(times))
+        if not times and '--full' in sys.argv:
+            text=decode(mix.astype('float32'))
+            if overlap_stop(text,mix):repaired.append(i)
+            elif re.fullmatch(r'(?:(?:yes|yeah|okay|ok)[,.!]?\s+)?stop(?:[,.!]?\s+(?:yes|yeah))?[.!]?',text,re.I):fallback+=1
+    if label=='overlap' and '--replay' in sys.argv:
+        sf.write(data['work']/'room-missed.wav',replay,sr,subtype='PCM_16')
+    print(label,sum(hits),len(hits),'fallback',fallback,'overlap detector',repaired,flush=True)

@@ -1,0 +1,80 @@
+{
+  "_comment": "Single source of truth for the three demo issues. DEMO-DATA.md is generated from this file by scripts/sync-demo-data.mjs, and tests/demo-data.test.js asserts the scores. Never edit the markdown by hand: edit this file, then run `npm run sync-docs`.",
+
+  "now": "2026-12-15T12:00:00.000Z",
+
+  "defaults": {
+    "issuetype": { "name": "Task", "subtask": false },
+    "status": { "name": "To Do", "statusCategory": { "key": "new" } },
+    "priority": { "name": "Medium" },
+    "reporter": { "accountId": "acc-rep", "displayName": "Sam Okafor" },
+    "labels": [],
+    "components": [],
+    "duedate": null,
+    "timetracking": {},
+    "created": "2026-12-10T09:00:00.000+0000",
+    "updated": "2026-12-14T09:00:00.000+0000",
+    "project": { "key": "PROJ" },
+    "issuelinks": []
+  },
+
+  "issues": [
+    {
+      "key": "PROJ-142",
+      "role": "The hero issue. The problem statement and the evidence trail.",
+      "expect": { "score": 0, "band": "not-ready" },
+      "fields": {
+        "summary": "Fix bug",
+        "description": null,
+        "assignee": null,
+        "priority": { "name": "Highest" },
+        "updated": "2026-11-01T09:00:00.000+0000",
+        "issuelinks": [
+          {
+            "type": { "name": "Blocks", "inward": "is blocked by", "outward": "blocks" },
+            "inwardIssue": {
+              "key": "PROJ-88",
+              "fields": {
+                "summary": "Upgrade payment SDK",
+                "status": { "name": "In Progress", "statusCategory": { "key": "indeterminate" } }
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "key": "PROJ-101",
+      "role": "The contrast. Proof the app does not invent problems.",
+      "expect": { "score": 100, "band": "ready" },
+      "fields": {
+        "summary": "Restore Safari 17 checkout for enterprise carts",
+        "descriptionText": "Reported by two enterprise customers after the release on 2026-12-09.\nOn Safari 17 the Pay now button stops responding once the cart is served from our CDN.\n\nGiven a user has items in the cart on Safari 17\nWhen they press \"Pay now\"\nThen the order confirmation screen loads within 2 seconds\n\nCause: the payment SDK upgrade drops the click handler when the page is served from our CDN.\n\n- [x] Reproduce on Safari 17.4 with an enterprise cart\n- [x] Confirm the SDK version in production",
+        "assignee": { "accountId": "acc-1", "displayName": "Dana Whitfield" },
+        "priority": { "name": "High" },
+        "labels": ["checkout", "safari"],
+        "components": [{ "name": "Payments" }],
+        "duedate": "2026-12-19",
+        "timetracking": { "originalEstimateSeconds": 14400 }
+      }
+    },
+    {
+      "key": "PROJ-200",
+      "role": "The halfway issue. Proof the middle band is honest about \"can start, but\".",
+      "expect": { "band": "needs-work" },
+      "fields": {
+        "summary": "Add retry to the webhook delivery worker",
+        "descriptionText": "The delivery worker gives up after the first 5xx response and drops the event.\nEvents are lost silently and the customer never sees the failure.\nThe worker should retry the delivery with backoff and stop dropping events.",
+        "assignee": { "accountId": "acc-2", "displayName": "Priya Raman" },
+        "updated": "2026-12-12T09:00:00.000+0000"
+      }
+    }
+  ],
+
+  "blocker": {
+    "key": "PROJ-88",
+    "summary": "Upgrade payment SDK",
+    "status": "In Progress",
+    "note": "Must not be Done, or the app correctly reports PROJ-142 as unblocked."
+  }
+}

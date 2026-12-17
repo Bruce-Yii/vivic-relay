@@ -1,0 +1,123 @@
+import { createHash } from 'node:crypto';
+import { issueEvidence, planText, reviewPlan } from './core/relay.js';
+import { paragraph, text } from './jira/cardToAdf.js';
+import { resolveIssueKey, resolveProjectKey } from './core/issue.js';
+const digest=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
+const createOnly={keyPolicy:'FAIL_IF_EXISTS'};
+
+export function meetingIssue(context, payload) {
+  const fixed = context?.extension?.issue?.key;
+  if (fixed) return fixed;
+  if (context?.moduleKey !== 'relay-project') return null;
+  const project = resolveProjectKey(context.extension?.project?.key);
+  const key = resolveIssueKey(payload?.issueKey);
+  return project && key?.startsWith(project + '-') ? key : null;
+}
+
+export async function meetingChoices(client, context) {
+  const project = resolveProjectKey(context?.extension?.project?.key);
+  if (context?.moduleKey !== 'relay-project' || !project) return {ok:false};
+  const issues = await client.searchOpenIssues(project, 50);
+  return {ok:true,issues:issues.filter(i=>i.key?.startsWith(project+'-'))
+    .map(i=>({key:i.key,summary:String(i.fields?.summary || '').slice(0,100)}))};
+}
+
+async function readSource(client,key) {
+  if (!key) return null;
+  const raw = await client.getIssueRaw(key);
+  if (raw?.key !== key || !raw?.fields?.updated || !Array.isArray(raw.fields.issuelinks)) return null;
+  const evidence = issueEvidence(raw);
+  const sourceId = createHash('sha256').update(JSON.stringify([raw.id,raw.fields.assignee?.accountId,evidence])).digest('hex');
+  return {raw,evidence,sourceId};
+}
+
+export async function meetingEvidence(client,key) {
+  const source = await readSource(client,key);
+  if (!source) return {ok:false};
+  return {ok:true,evidence:source.evidence,sourceId:source.sourceId};
+}
+
+// The caller binds the issue to Forge's issue or project context. The preview ID detects
+// changes, not authorization. Jira enforces user permissions on each request.
+export async function relayReview(client, key, input, publish = false, store = null) {
+  const plan = planText(input?.plan);
+  if (!key || !plan || plan.length > 400) {
+    return {ok:false,message:'Open an issue and enter a proposal of up to 400 characters.'};
+  }
+  const source = await readSource(client,key);
+  if (!source) {
+    return {ok:false,message:'Jira could not verify the issue version or its links. Refresh and retry.'};
+  }
+  const {raw,sourceId} = source;
+  const review = reviewPlan(raw, plan);
+  const revision = createHash('sha256').update(JSON.stringify([raw.id,raw.fields.assignee?.accountId,review])).digest('hex');
+  if (!publish) return {ok:true,review,revision,sourceId};
+  if (revision !== input.revision) {
+    return {ok:false,message:'The issue or plan changed. Review the latest evidence before posting.'};
+  }
+  const doc = {type:'doc',version:1,content:review.lines.map(line=>paragraph(text(line)))};
+  const commentId = await client.addComment(key, doc);
+  if(!commentId)return {ok:false,message:'No receipt from Jira. Check the issue comments before posting again.'};
+  const receipt={ok:true,commentId};
+  if(!store)return receipt;
+  // A comment changes Jira's updated time. Bind the receipt to the version
+  // AFTER that write, only if the relevant fields and visible links still match.
+  // Never turn a successful Jira write into a retry if indexing fails.
+  try {
+    const after=await readSource(client,key);
+    const beforeFields=raw.fields;
+    const comparable=({raw,evidence})=>digest([raw.id,raw.fields.assignee?.accountId,
+      raw.fields.summary,raw.fields.description,{...evidence,updated:null}]);
+    if(!after || after.raw.fields.updated===beforeFields.updated || comparable(source)!==comparable(after))
+      return {...receipt,indexed:false};
+    await store.set('relay-proposal-'+digest([raw.id,String(commentId)]),
+      {sourceId:after.sourceId,body:digest(review.lines)},createOnly);
+    return {...receipt,indexed:true};
+  } catch {return {...receipt,indexed:false};}
+}
+
+// Access is checked as the caller on every read. Never copy Jira comment
+// text into storage or return a participant's account ID to the browser.
+export async function handoff(client,store,key,actor,expected=null) {
+  const unavailable={ok:false,message:'No current handoff could be verified. Check the latest Jira comment.'};
+  if(!key || (!actor && expected!==null))return unavailable;
+  const source=await readSource(client,key);
+  if(!source?.raw.id)return unavailable;
+  const {raw,sourceId,evidence}=source;
+  const missing={...unavailable,evidence,sourceId};
+  const changed=current=>current?{ok:false,kind:'recheck',sourceId:current.sourceId,
+    evidence:current.evidence,message:'Jira evidence no longer matches the recorded proposal. Review the current issue before handing it over.'}:unavailable;
+  const latest=await client.latestComment(key);
+  if(!latest?.id || latest.body?.type!=='doc' || !Array.isArray(latest.body.content))return missing;
+  const id=String(latest.id);
+  const saved=await store.get('relay-proposal-'+digest([raw.id,id]));
+  if(!saved)return missing;
+  if(saved.sourceId!==sourceId)return changed(source);
+  const lines=latest.body.content.map(block=>block?.type==='paragraph' && block.content?.length===1 &&
+    block.content[0]?.type==='text'?block.content[0].text:null);
+  if(digest(lines)!==saved.body || !latest.author?.accountId)return changed(source);
+  const owner=raw.fields.assignee?.accountId;
+  const version=digest([raw.id,id,sourceId,saved.body,latest.updated,latest.author.accountId]);
+  const slot='relay-accepted-'+version;
+  const canAccept=!evidence.appAssignee && !!actor && !!owner && owner===actor && actor!==latest.author.accountId;
+  if(expected!==null){
+    if(!canAccept || expected!==version)return unavailable;
+    try {
+      await store.set(slot,{at:new Date().toISOString()},createOnly);
+    }catch(error){
+      if(!(await store.get(slot))?.at)throw error;
+    }
+    // Another user could have corrected the proposal during the store write.
+    const current=await handoff(client,store,key,actor);
+    return current.version===expected && current.acceptedAt?current:unavailable;
+  }
+  const acceptedAt=(await store.get(slot))?.at || null;
+  // Don't report an acceptance if the issue changed while the comment and
+  // receipt were being read. Return only the newly visible issue facts.
+  const current=await readSource(client,key);
+  if(current?.sourceId!==sourceId)return changed(current);
+  return {ok:true,version,commentId:id,plan:lines[1],assignee:evidence.assignee,
+    sourceId,evidence,acceptedAt,canAccept:canAccept && !acceptedAt,
+    reason:evidence.appAssignee?'Assign a person and review the new version.':!owner?'No assignee.':owner===latest.author.accountId?'The proposer cannot accept their own handoff.':
+      'Only the assigned teammate can accept this version.'};
+}

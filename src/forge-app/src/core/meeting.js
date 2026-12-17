@@ -1,0 +1,73 @@
+import { bargeIn, isBackchannel, normalize } from '../vivic/turn.js';
+
+// A floor change, a question and a proposal are different decisions. In particular,
+// "okay" is neither a permission grant nor a revision of the release plan.
+export function classifyTurn(text, playback = '') {
+  // Only strip explicit speaker labels for classification, never for publication.
+  const spoken = text.replace(/^(?!correction:|wait:|actually:|更正：)[\p{L}.'-]{1,24}[:：]\s+/iu, '');
+  const words = normalize(spoken);
+  const backchannel = isBackchannel(spoken) ||
+    /^(?:嗯+|哦+)?(?:那还挺好的|那挺好的|还挺好的|知道了|可以|好吧|那就好|听起来不错|明白了|gotit|sounds(?:good|great)|thatssensible|okaygreat|uhhuh)$/iu.test(words);
+  if (backchannel || /^(?:(?:yes|yeah|okay|ok|right|sure|嗯|好|好的|对)+(?:(?:that)?sounds(?:good|great|fine)(?:tome)?|thatmakessense|ithinkthatsfine|好像还行|那还挺好的)?|thatsoundsgoodtome|thatmakessense)$/iu.test(words)) return {kind:'ack', interrupt:false};
+  const interrupt = !!playback && bargeIn(text, playback, true) === 'interrupt';
+  if (/[?？]\s*$/.test(text) || /^(?:who|what|when|where|why|how|which|can we|should we)\b|(?:哪条|为什么|怎么办|吗|么)[。！]?$/iu.test(spoken)) {
+    return {kind:'question', interrupt};
+  }
+  if (/^(?:wait\b|hold on\b|actually\b|correction\b|instead\b|等等|等一下|不对|改成|更正|先别|不是)/iu.test(spoken)) {
+    return {kind:'correction', interrupt};
+  }
+  return {kind:'statement', interrupt};
+}
+
+export function meetingStream() {
+  const byTurn = new Map();
+  let highest = 0, session = null;
+  function ingest(event, playback = '') {
+    if (!event || typeof event !== 'object') throw Error('Expected a VIVIC event.');
+    const wire = typeof event.action === 'string';
+    const action = wire ? event.action : event.a;
+    if (typeof action !== 'string') throw Error('Expected a VIVIC action.');
+    if (action !== 'input.transcript.done') return null;
+    const data = wire ? event.data : event;
+    const id = wire ? 'wire' : 'log:' + (event.s || '');
+    if (session !== null && id !== session) throw Error('Use one meeting at a time.');
+    session = id;
+    const match = /^u([1-9]\d{0,8})$/.exec(data?.turn);
+    const text = typeof data?.text === 'string' ? data.text.trim() : '';
+    if (!match || !text) throw Error('A final transcript needs text and a turn ID such as u1.');
+    const index = Number(match[1]);
+    if (byTurn.has(index)) {
+      if (byTurn.get(index) !== text) throw Error('Conflicting copies of the same turn. Check the transcript.');
+      return null;
+    }
+    if (byTurn.size >= 200) throw Error('Use a shorter excerpt of up to 200 turns.');
+    byTurn.set(index,text);
+    const late = index < highest;
+    highest = Math.max(highest,index);
+    const meta = classifyTurn(text,playback);
+    return {index,text,...meta,late, invalidates:!late && ['statement','correction'].includes(meta.kind)};
+  }
+  return {ingest};
+}
+
+// Accept a single session as native wire events, JSONL trace rows or one utterance
+// per line. Never offer machine output or raw JSON as a publishable suggestion.
+export function readMeeting(source) {
+  if (source.length > 12000) throw Error('Use a shorter excerpt of up to 12,000 characters.');
+  const lines = source.split(/\r?\n/).map(line=>line.trim()).filter(Boolean);
+  const encoded = lines.some(line=>line.startsWith('{'));
+  const stream = meetingStream(), turns = [];
+  for (const [i,line] of lines.entries()) {
+    let event;
+    if (encoded) {
+      try { event = JSON.parse(line); }
+      catch { throw Error('Use one complete VIVIC JSON event per line. Check line '+(i+1)+'.'); }
+    } else {
+      const text = line;
+      event = {action:'input.transcript.done',data:{turn:'u'+(i+1),text}};
+    }
+    const turn = stream.ingest(event);
+    if (turn) turns.push(turn);
+  }
+  return turns.sort((a,b)=>b.index-a.index);
+}

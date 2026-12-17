@@ -1,0 +1,13 @@
+CONTRAST — MOBL-72
+============================================================
+Summary:  Restore Safari 17 checkout for enterprise carts
+Status:   To Do
+Priority: High
+Assignee: Context Card for Jira
+
+SCORE: 100/100 (ready)
+Counts: 0 blocker / 0 risk / 0 hint
+
+VERDICT: MOBL-72 is ready to pick up.
+
+NO GAPS — the panel says so in one sentence.

@@ -1,0 +1,535 @@
+{
+  "MOBL-71": {
+    "title": "MOBL-71 · Fix bug",
+    "icon": "context-card",
+    "issue": {
+      "key": "MOBL-71",
+      "summary": "Fix bug",
+      "status": "To Do",
+      "priority": "Highest",
+      "assignee": null,
+      "type": "Task"
+    },
+    "readiness": {
+      "score": 0,
+      "band": "not-ready",
+      "penalty": 100,
+      "blockers": 3,
+      "risks": 2,
+      "hints": 3
+    },
+    "verdict": "MOBL-71 is not ready: 3 blocking gaps to close first.",
+    "signals": [
+      {
+        "id": "blocked-by-open-issue",
+        "severity": "blocker",
+        "field": "Linked issues",
+        "title": "Blocked by 1 unfinished issue",
+        "detail": "A blocking link still points at work that is not done. Starting now means building on a moving target.",
+        "evidence": "MOBL-70 (Blocks, status To Do)",
+        "question": "Can MOBL-71 start before MOBL-70 lands?",
+        "jiraAction": "Review links"
+      },
+      {
+        "id": "missing-assignee",
+        "severity": "blocker",
+        "field": "Assignee",
+        "title": "No owner",
+        "detail": "Nobody is accountable for this work, so it cannot be started or tracked in a standup.",
+        "evidence": "Assignee: unassigned",
+        "question": "Who owns MOBL-71?",
+        "jiraAction": "Set Assignee"
+      },
+      {
+        "id": "missing-description",
+        "severity": "blocker",
+        "field": "Description",
+        "title": "No description",
+        "detail": "There is no shared statement of the problem, so any implementation is a guess.",
+        "evidence": "Description: (empty)",
+        "question": "What is the current behaviour, and what should it become?",
+        "jiraAction": "Edit Description"
+      },
+      {
+        "id": "high-priority-no-date",
+        "severity": "risk",
+        "field": "Due date",
+        "title": "High priority with no date",
+        "detail": "Priority says \"now\" but nothing says when. Two high-priority issues then compete invisibly.",
+        "evidence": "Priority: Highest; Due date: none",
+        "question": "What is the date this must land, and what does it block?",
+        "jiraAction": "Set Due date"
+      },
+      {
+        "id": "vague-summary",
+        "severity": "risk",
+        "field": "Summary",
+        "title": "Summary does not name the work",
+        "detail": "A reader cannot tell what will change or where. Expect re-explaining in every standup.",
+        "evidence": "Summary: \"Fix bug\"",
+        "question": "What specifically changes, and in which screen, service, or component?",
+        "jiraAction": "Edit Summary"
+      },
+      {
+        "id": "no-components-or-labels",
+        "severity": "hint",
+        "field": "Components / Labels",
+        "title": "Not routed to any area",
+        "detail": "Nothing says which part of the product this touches, so it will not reach the right reviewer.",
+        "evidence": "Components: none; Labels: none",
+        "question": "Which area or team owns this?",
+        "jiraAction": "Set Components or Labels"
+      },
+      {
+        "id": "no-discussion",
+        "severity": "hint",
+        "field": "Comments",
+        "title": "Urgent but undiscussed",
+        "detail": "Highest priority, no acceptance criteria, and no comments: the urgency was never written down for the people doing the work.",
+        "evidence": "Priority: Highest; Acceptance criteria: none; Comments: 0",
+        "question": "Who else needs to agree this is urgent, and what did they say?",
+        "jiraAction": "Start the discussion"
+      },
+      {
+        "id": "no-estimate",
+        "severity": "hint",
+        "field": "Time tracking",
+        "title": "Not estimated",
+        "detail": "Without an estimate the work cannot be compared against anything else in the sprint.",
+        "evidence": "Original estimate: none",
+        "question": "Roughly how much work is this — an hour, a day, a week?",
+        "jiraAction": "Set Original estimate"
+      }
+    ],
+    "followUps": [
+      {
+        "question": "Can MOBL-71 start before MOBL-70 lands?",
+        "field": "Linked issues",
+        "severity": "blocker",
+        "because": "Blocked by 1 unfinished issue",
+        "jiraAction": "Review links"
+      },
+      {
+        "question": "Who owns MOBL-71?",
+        "field": "Assignee",
+        "severity": "blocker",
+        "because": "No owner",
+        "jiraAction": "Set Assignee"
+      },
+      {
+        "question": "What is the current behaviour, and what should it become?",
+        "field": "Description",
+        "severity": "blocker",
+        "because": "No description",
+        "jiraAction": "Edit Description"
+      },
+      {
+        "question": "What is the date this must land, and what does it block?",
+        "field": "Due date",
+        "severity": "risk",
+        "because": "High priority with no date",
+        "jiraAction": "Set Due date"
+      },
+      {
+        "question": "What specifically changes, and in which screen, service, or component?",
+        "field": "Summary",
+        "severity": "risk",
+        "because": "Summary does not name the work",
+        "jiraAction": "Edit Summary"
+      }
+    ],
+    "blocks": [
+      {
+        "type": "stats",
+        "items": [
+          {
+            "label": "Readiness",
+            "value": "0",
+            "suffix": "/100",
+            "tone": "red"
+          },
+          {
+            "label": "Blockers",
+            "value": "3",
+            "tone": "red"
+          },
+          {
+            "label": "Risks",
+            "value": "2",
+            "tone": "orange"
+          }
+        ]
+      },
+      {
+        "type": "text",
+        "text": "MOBL-71 is not ready: 3 blocking gaps to close first."
+      },
+      {
+        "type": "list",
+        "ordered": false,
+        "items": [
+          {
+            "title": "Blocked by 1 unfinished issue",
+            "value": "Linked issues",
+            "lines": [
+              "A blocking link still points at work that is not done. Starting now means building on a moving target.",
+              "Evidence: MOBL-70 (Blocks, status To Do)"
+            ],
+            "tone": "red"
+          },
+          {
+            "title": "No owner",
+            "value": "Assignee",
+            "lines": [
+              "Nobody is accountable for this work, so it cannot be started or tracked in a standup.",
+              "Evidence: Assignee: unassigned"
+            ],
+            "tone": "red"
+          },
+          {
+            "title": "No description",
+            "value": "Description",
+            "lines": [
+              "There is no shared statement of the problem, so any implementation is a guess.",
+              "Evidence: Description: (empty)"
+            ],
+            "tone": "red"
+          },
+          {
+            "title": "High priority with no date",
+            "value": "Due date",
+            "lines": [
+              "Priority says \"now\" but nothing says when. Two high-priority issues then compete invisibly.",
+              "Evidence: Priority: Highest; Due date: none"
+            ],
+            "tone": "orange"
+          },
+          {
+            "title": "Summary does not name the work",
+            "value": "Summary",
+            "lines": [
+              "A reader cannot tell what will change or where. Expect re-explaining in every standup.",
+              "Evidence: Summary: \"Fix bug\""
+            ],
+            "tone": "orange"
+          },
+          {
+            "title": "Not routed to any area",
+            "value": "Components / Labels",
+            "lines": [
+              "Nothing says which part of the product this touches, so it will not reach the right reviewer.",
+              "Evidence: Components: none; Labels: none"
+            ],
+            "tone": "neutral"
+          }
+        ]
+      },
+      {
+        "type": "list",
+        "ordered": true,
+        "title": "Ask before starting",
+        "items": [
+          {
+            "title": "Can MOBL-71 start before MOBL-70 lands?",
+            "value": "Linked issues",
+            "lines": [
+              "Blocked by 1 unfinished issue"
+            ]
+          },
+          {
+            "title": "Who owns MOBL-71?",
+            "value": "Assignee",
+            "lines": [
+              "No owner"
+            ]
+          },
+          {
+            "title": "What is the current behaviour, and what should it become?",
+            "value": "Description",
+            "lines": [
+              "No description"
+            ]
+          },
+          {
+            "title": "What is the date this must land, and what does it block?",
+            "value": "Due date",
+            "lines": [
+              "High priority with no date"
+            ]
+          },
+          {
+            "title": "What specifically changes, and in which screen, service, or component?",
+            "value": "Summary",
+            "lines": [
+              "Summary does not name the work"
+            ]
+          }
+        ]
+      }
+    ],
+    "role": "hero",
+    "label": "HERO",
+    "realKey": "MOBL-71"
+  },
+  "MOBL-72": {
+    "title": "MOBL-72 · Restore Safari 17 checkout for enterpri…",
+    "icon": "context-card",
+    "issue": {
+      "key": "MOBL-72",
+      "summary": "Restore Safari 17 checkout for enterprise carts",
+      "status": "To Do",
+      "priority": "High",
+      "assignee": "Context Card for Jira",
+      "type": "Task"
+    },
+    "readiness": {
+      "score": 100,
+      "band": "ready",
+      "penalty": 0,
+      "blockers": 0,
+      "risks": 0,
+      "hints": 0
+    },
+    "verdict": "MOBL-72 is ready to pick up.",
+    "signals": [],
+    "followUps": [],
+    "blocks": [
+      {
+        "type": "stats",
+        "items": [
+          {
+            "label": "Readiness",
+            "value": "100",
+            "suffix": "/100",
+            "tone": "green"
+          },
+          {
+            "label": "Blockers",
+            "value": "0",
+            "tone": "green"
+          },
+          {
+            "label": "Risks",
+            "value": "0",
+            "tone": "green"
+          }
+        ]
+      },
+      {
+        "type": "text",
+        "text": "MOBL-72 is ready to pick up."
+      },
+      {
+        "type": "sentence",
+        "runs": [
+          {
+            "text": "No gaps found. This issue answers who, what, why, and done-when."
+          }
+        ]
+      }
+    ],
+    "role": "contrast",
+    "label": "CONTRAST",
+    "realKey": "MOBL-72"
+  },
+  "MOBL-73": {
+    "title": "MOBL-73 · Add retry to the webhook delivery worker",
+    "icon": "context-card",
+    "issue": {
+      "key": "MOBL-73",
+      "summary": "Add retry to the webhook delivery worker",
+      "status": "To Do",
+      "priority": "Medium",
+      "assignee": "Context Card for Jira",
+      "type": "Task"
+    },
+    "readiness": {
+      "score": 66,
+      "band": "needs-work",
+      "penalty": 34,
+      "blockers": 1,
+      "risks": 0,
+      "hints": 3
+    },
+    "verdict": "MOBL-73 can start, but expects rework: 1 blocking gap still open.",
+    "signals": [
+      {
+        "id": "no-acceptance-criteria",
+        "severity": "blocker",
+        "field": "Description",
+        "title": "No acceptance criteria",
+        "detail": "Nothing states what \"done\" means, so review becomes an opinion and the bug can come straight back.",
+        "evidence": "No \"Given/When/Then\", \"acceptance criteria\", or checklist found in the description",
+        "question": "What must be true for a reviewer to accept this without discussion?",
+        "jiraAction": "Add acceptance criteria"
+      },
+      {
+        "id": "no-components-or-labels",
+        "severity": "hint",
+        "field": "Components / Labels",
+        "title": "Not routed to any area",
+        "detail": "Nothing says which part of the product this touches, so it will not reach the right reviewer.",
+        "evidence": "Components: none; Labels: none",
+        "question": "Which area or team owns this?",
+        "jiraAction": "Set Components or Labels"
+      },
+      {
+        "id": "no-estimate",
+        "severity": "hint",
+        "field": "Time tracking",
+        "title": "Not estimated",
+        "detail": "Without an estimate the work cannot be compared against anything else in the sprint.",
+        "evidence": "Original estimate: none",
+        "question": "Roughly how much work is this — an hour, a day, a week?",
+        "jiraAction": "Set Original estimate"
+      },
+      {
+        "id": "no-motivation",
+        "severity": "hint",
+        "field": "Description",
+        "title": "No stated reason",
+        "detail": "The description says what to build but never why, so a reviewer cannot judge a trade-off.",
+        "evidence": "Description has 220 chars but no because/so that/goal phrasing",
+        "question": "What breaks, or what becomes possible, if this ships?",
+        "jiraAction": "Edit Description"
+      }
+    ],
+    "followUps": [
+      {
+        "question": "What must be true for a reviewer to accept this without discussion?",
+        "field": "Description",
+        "severity": "blocker",
+        "because": "No acceptance criteria",
+        "jiraAction": "Add acceptance criteria"
+      },
+      {
+        "question": "Which area or team owns this?",
+        "field": "Components / Labels",
+        "severity": "hint",
+        "because": "Not routed to any area",
+        "jiraAction": "Set Components or Labels"
+      },
+      {
+        "question": "Roughly how much work is this — an hour, a day, a week?",
+        "field": "Time tracking",
+        "severity": "hint",
+        "because": "Not estimated",
+        "jiraAction": "Set Original estimate"
+      },
+      {
+        "question": "What breaks, or what becomes possible, if this ships?",
+        "field": "Description",
+        "severity": "hint",
+        "because": "No stated reason",
+        "jiraAction": "Edit Description"
+      }
+    ],
+    "blocks": [
+      {
+        "type": "stats",
+        "items": [
+          {
+            "label": "Readiness",
+            "value": "66",
+            "suffix": "/100",
+            "tone": "orange"
+          },
+          {
+            "label": "Blockers",
+            "value": "1",
+            "tone": "red"
+          },
+          {
+            "label": "Risks",
+            "value": "0",
+            "tone": "green"
+          }
+        ]
+      },
+      {
+        "type": "text",
+        "text": "MOBL-73 can start, but expects rework: 1 blocking gap still open."
+      },
+      {
+        "type": "list",
+        "ordered": false,
+        "items": [
+          {
+            "title": "No acceptance criteria",
+            "value": "Description",
+            "lines": [
+              "Nothing states what \"done\" means, so review becomes an opinion and the bug can come straight back.",
+              "Evidence: No \"Given/When/Then\", \"acceptance criteria\", or checklist found in the description"
+            ],
+            "tone": "red"
+          },
+          {
+            "title": "Not routed to any area",
+            "value": "Components / Labels",
+            "lines": [
+              "Nothing says which part of the product this touches, so it will not reach the right reviewer.",
+              "Evidence: Components: none; Labels: none"
+            ],
+            "tone": "neutral"
+          },
+          {
+            "title": "Not estimated",
+            "value": "Time tracking",
+            "lines": [
+              "Without an estimate the work cannot be compared against anything else in the sprint.",
+              "Evidence: Original estimate: none"
+            ],
+            "tone": "neutral"
+          },
+          {
+            "title": "No stated reason",
+            "value": "Description",
+            "lines": [
+              "The description says what to build but never why, so a reviewer cannot judge a trade-off.",
+              "Evidence: Description has 220 chars but no because/so that/goal phrasing"
+            ],
+            "tone": "neutral"
+          }
+        ]
+      },
+      {
+        "type": "list",
+        "ordered": true,
+        "title": "Ask before starting",
+        "items": [
+          {
+            "title": "What must be true for a reviewer to accept this without discussion?",
+            "value": "Description",
+            "lines": [
+              "No acceptance criteria"
+            ]
+          },
+          {
+            "title": "Which area or team owns this?",
+            "value": "Components / Labels",
+            "lines": [
+              "Not routed to any area"
+            ]
+          },
+          {
+            "title": "Roughly how much work is this — an hour, a day, a week?",
+            "value": "Time tracking",
+            "lines": [
+              "Not estimated"
+            ]
+          },
+          {
+            "title": "What breaks, or what becomes possible, if this ships?",
+            "value": "Description",
+            "lines": [
+              "No stated reason"
+            ]
+          }
+        ]
+      }
+    ],
+    "role": "halfway",
+    "label": "HALFWAY",
+    "realKey": "MOBL-73"
+  }
+}

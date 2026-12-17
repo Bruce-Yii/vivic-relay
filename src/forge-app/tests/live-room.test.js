@@ -1,0 +1,185 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { localVoice } from '../src/live/voice.js';
+import { makeRoom } from '../src/live/room.js';
+
+function fixture(availability='available'){
+  const finals=[],partials=[],states=[],engines=[],spoken=[];
+  class Recognition {
+    processLocally=false;
+    constructor(){engines.push(this);}
+    static async available({processLocally}) {assert.equal(processLocally,true);return availability;}
+    static async install(){return true;}
+    start(){assert.equal(this.processLocally,true);this.started=true;this.onstart();}
+    abort(){this.aborted=true;this.onend();}
+  }
+  const host={SpeechRecognition:Recognition,SpeechSynthesisUtterance:class {},
+    speechSynthesis:{getVoices:()=>[{localService:false,lang:'en-US'},{localService:true,lang:'en-US'}],
+      speak:u=>spoken.push(u),cancel:()=>spoken.push('cancelled')}};
+  const voice=localVoice(host,{onFinal:t=>finals.push(t),onPartial:t=>partials.push(t),onStatus:s=>states.push(s)});
+  return {voice,finals,partials,states,engines,spoken};
+}
+
+test('no speech pack or blocked policy never falls back to network recognition',async()=>{
+  for(const status of ['unavailable','downloadable','downloading']){
+    const f=fixture(status);
+    await f.voice.start('zh-CN');
+    assert.equal(f.engines[0].started,undefined);
+    assert.equal(f.states.at(-1),status==='downloadable'?'pack':'off');
+    if(status==='downloadable'){
+      await f.voice.install('zh-CN');
+      assert.equal(f.states.at(-1),'off');
+      assert.equal(f.engines[0].started,undefined);
+    }
+  }
+});
+
+test('a stopped room cannot start recording when a delayed device check completes',async()=>{
+  const f=fixture();
+  const pending=f.voice.start('en-US');
+  f.voice.stop();
+  await pending;
+  assert.equal(f.engines[0].started,undefined);
+  assert.equal(f.states.at(-1),'off');
+});
+
+test('only final speech is accepted once and late microphone callbacks are ignored',async()=>{
+  const f=fixture();
+  await f.voice.start('en-US');
+  const engine=f.engines[0];
+  const result=(text,isFinal)=>({resultIndex:0,results:[{0:{transcript:text},isFinal}]});
+  engine.onresult(result('Android',false));
+  assert.equal(f.partials.at(-1),'Android');
+  assert.deepEqual(f.finals,[]);
+  engine.onresult(result('Android 5%',true));
+  engine.onresult(result('Android 5%',true));
+  f.voice.stop();
+  engine.onresult(result('late',true));
+  assert.equal(engine.aborted,true);
+  assert.deepEqual(f.finals,['Android 5%']);
+});
+
+test('readback only uses a voice installed on the device',()=>{
+  const f=fixture();
+  assert.equal(f.voice.read('read','zh-CN'),false);
+  assert.equal(f.voice.read('read','en-US'),true);
+  assert.equal(f.spoken[0].voice.localService,true);
+  f.voice.stop();
+  assert.equal(f.spoken[1],'cancelled');
+});
+
+test('a correction during Jira lookup invalidates the draft without transmitting other turns',async()=>{
+  let state;
+  const pending=Promise.withResolvers(),calls=[];
+  const room=makeRoom((key,args)=>{calls.push([key,args]);return pending.promise;},s=>state=s,()=>{});
+  room.accept('Both at 25%');
+  const old=room.select(1);
+  room.accept('嗯，那还挺好的');
+  room.accept('Which test?');
+  assert.equal(state.checking,true);
+  room.accept('Wait, Android only at 5%.');
+  pending.resolve({ok:true,review:{},revision:'old'});
+  await old;
+  assert.equal(state.checked,null);
+  assert.equal(state.selected,null);
+  assert.deepEqual(calls,[['reviewRelay',{plan:'Both at 25%'}]]);
+});
+
+test('an old preview or double click never issues a second write',async()=>{
+  let state,writes=0;
+  const invoke=async key=>key==='reviewRelay'?{ok:true,review:{},revision:'r'}:{ok:true,commentId:++writes};
+  const room=makeRoom(invoke,s=>state=s,()=>{});
+  room.accept('Android only');
+  await room.select(1);
+  const invalid=state.checked;
+  room.accept('Wait, no release');
+  await room.post(invalid);
+  assert.equal(writes,0);
+  await room.select(2);
+  const valid=state.checked;
+  await Promise.all([room.post(valid),room.post(valid)]);
+  assert.equal(writes,1);
+  room.reset();
+  assert.equal(state.turns.length,0);
+  assert.equal(state.receipt,null);
+});
+
+test('Forge project selection is scoped to the module and the current project',async()=>{
+  const {meetingChoices,meetingIssue}=await import('../src/relayService.js');
+  const context={moduleKey:'relay-project',extension:{project:{key:'APP'}}};
+  const client={searchOpenIssues:async(project,limit)=>{
+    assert.equal(project,'APP');assert.equal(limit,50);
+    return [{key:'APP-7',fields:{summary:'Check rollout'},comments:[{body:'not for the selector'}]},{key:'APP2-4'}];
+  }};
+  assert.deepEqual((await meetingChoices(client,context)).issues,[{key:'APP-7',summary:'Check rollout'}]);
+  assert.equal(meetingIssue(context,{issueKey:'APP-7'}),'APP-7');
+  assert.equal(meetingIssue(context,{issueKey:'APP2-7'}),null);
+  assert.equal(meetingIssue({...context,moduleKey:'other'},{issueKey:'APP-7'}),null);
+  assert.equal(meetingIssue({extension:{issue:{key:'APP-8'}}},{issueKey:'APP-7'}),'APP-8');
+});
+
+test('stopping on unfinalized speech removes the preview and cancels a delayed review',async()=>{
+  let state;
+  const pending=Promise.withResolvers(),calls=[];
+  const room=makeRoom((name,args)=>{calls.push(name);return pending.promise;},s=>state=s,()=>{});
+  room.accept('Android 25%');
+  const task=room.select(1);
+  room.unfinished();
+  pending.resolve({ok:true,review:{plan:'Android 25%'},revision:'r'});
+  await task;
+  assert.equal(state.checked,null);
+  assert.equal(state.checking,false);
+  await room.select(1);
+  const checked=state.checked;
+  assert.ok(checked);
+  room.unfinished();
+  await room.post(checked);
+  assert.deepEqual(calls,['reviewRelay','reviewRelay']);
+  assert.match(state.notice,/mid-turn/);
+});
+
+test('only confirmed playback can finish or be interrupted',()=>{
+  const phases=[],queued=[];
+  const v=localVoice({SpeechSynthesisUtterance:class{},speechSynthesis:{
+    getVoices:()=>[{lang:'en-US',localService:true}],speak:u=>queued.push(u),cancel(){}}},
+    {onPlayback:p=>phases.push(p)});
+  for(let i=0;i<4;i++){
+    v.read('Reply','en-US');
+    if(i>=2)queued[i].onstart();
+    if(i%2===0)v.stopAudio();
+    queued[i].onend();
+  }
+  assert.deepEqual(phases,['withdrawn','failed','speaking','cancelled','speaking','finished']);
+});
+
+test('a short overlapping acknowledgment cannot swallow stop',()=>{
+  let state;
+  const room=makeRoom(()=>{},s=>state=s,()=>{});
+  for(const text of ['Yes, stop.','Yeah. Stop.','Yeah, stop','Stop, yes.']){
+    room.accept(text);
+    assert.equal(state.turns[0].kind,'control');
+  }
+  room.accept('Tom, yes.');
+  assert.notEqual(state.turns[0].kind,'control');
+  room.accept('Yes, stop the rollout.');
+  assert.notEqual(state.turns[0].kind,'control');
+});
+
+test('missing native playback falls back once and late events cannot restart it',()=>{
+  const phases=[],clips=[],queue=[];
+  const v=localVoice({SpeechSynthesisUtterance:class{},speechSynthesis:{
+    getVoices:()=>[{lang:'en-US',localService:true}],speak:u=>queue.push(u),cancel(){}},
+    Audio:class{constructor(url){this.url=url;clips.push(this);}async play(){}pause(){this.paused=true;}}},
+    {onPlayback:p=>phases.push(p)});
+  v.read('private','en-US','app');
+  queue[0].onend();
+  queue[0].onerror();
+  assert.equal(clips[0].url,'./audio/app.mp3');
+  clips[0].onplaying();
+  assert.equal(v.stopAudio(),true);
+  clips[0].onended();
+  queue[0].onend();
+  assert.equal(clips.length,1);
+  assert.equal(clips[0].paused,true);
+  assert.deepEqual(phases,['summary','cancelled']);
+});

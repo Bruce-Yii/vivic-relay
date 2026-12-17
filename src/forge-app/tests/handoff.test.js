@@ -1,0 +1,227 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {relayReview,handoff} from '../src/relayService.js';
+import {makeRoom} from '../src/live/room.js';
+import {badIssue} from './fixtures.js';
+
+async function setup({fail=false,author='host',accountType='atlassian'}={}){
+  const issue=badIssue(),db=new Map();
+  issue.fields.assignee={accountId:'qa',displayName:'Sam',accountType};
+  let comment,writes=0;
+  const store={
+    get:async key=>db.get(key),
+    set:async(key,value,options)=>{
+      assert.equal(options.keyPolicy,'FAIL_IF_EXISTS');
+      if(fail||db.has(key))throw Error('not stored');
+      db.set(key,value);
+    }
+  };
+  const client={getIssueRaw:async()=>structuredClone(issue),
+    latestComment:async()=>structuredClone(comment),
+    addComment:async(key,body)=>{
+      writes++;
+      issue.fields.updated='2026-12-18T00:00:00Z';
+      comment={body,id:'102',author:{accountId:author},updated:issue.fields.updated};
+      return comment.id;
+    }};
+  const plan='Android 5%, pause at 1% errors';
+  const {revision}=await relayReview(client,issue.key,{plan});
+  const posted=await relayReview(client,issue.key,{plan,revision},true,store);
+  const invoke=(actor='qa',expected=null)=>handoff(client,store,issue.key,actor,expected);
+  return {issue,db,store,client,comment,posted,invoke,get writes(){return writes;}};
+}
+
+test('a different view of linked issues cannot attest to the same evidence or reveal a hidden dependency',async()=>{
+  const f=await setup();
+  const proposal=await f.invoke();
+  assert.ok(proposal.evidence.pending.length);
+  const received=await f.invoke('qa',proposal.version);
+  assert.ok(received.acceptedAt);
+  const restricted={...f.client,getIssueRaw:async()=>{
+    const issue=structuredClone(f.issue);
+    issue.fields.issuelinks=[];
+    return issue;
+  }};
+  const read=await handoff(restricted,f.store,f.issue.key,'observer');
+  assert.equal(read.kind,'recheck');
+  assert.deepEqual(read.evidence.pending,[]);
+  assert.equal(read.acceptedAt,undefined);
+  assert.equal(JSON.stringify(read).includes(proposal.evidence.pending[0].key),false);
+  assert.equal((await handoff(restricted,f.store,f.issue.key,'qa',proposal.version)).ok,false);
+  assert.equal((await f.invoke('host')).acceptedAt,received.acceptedAt);
+});
+
+test('only the actual Jira assignee can accept, two submissions have one durable receipt',async()=>{
+  const f=await setup();
+  assert.equal(f.posted.indexed,true);
+  const current=await f.invoke();
+  assert.equal(current.canAccept,true);
+  assert.equal((await f.invoke('host',current.version)).ok,false);
+  assert.equal((await f.invoke('observer',current.version)).ok,false);
+  assert.equal((await f.invoke('qa','unrelated')).ok,false);
+  const [a,b]=await Promise.all([f.invoke('qa',current.version),f.invoke('qa',current.version)]);
+  assert.ok(a.acceptedAt);
+  assert.equal(a.acceptedAt,b.acceptedAt);
+  assert.equal((await f.invoke('host')).acceptedAt,a.acceptedAt);
+  assert.equal(f.db.size,2);
+  assert.equal(f.writes,1);
+  assert.doesNotMatch(JSON.stringify([...f.db]),/Android|Sam|PROJ-88/);
+});
+
+test('the author cannot attest for a second person, even if self-assigned',async()=>{
+  const f=await setup({author:'qa'});
+  const h=await f.invoke();
+  assert.equal(h.canAccept,false);
+  assert.equal((await f.invoke('qa',h.version)).ok,false);
+});
+
+test('reassignment, blocker changes, deletion, edited or copied comments withdraw the receipt',async()=>{
+  for(const change of [
+    f=>f.issue.fields.assignee.accountId='another',
+    f=>f.issue.fields.issuelinks[0].inwardIssue.fields.status.statusCategory.key='done',
+    f=>f.client.latestComment=async()=>null,
+    f=>f.comment.body.content[1].content[0].text='Both 25%',
+    f=>f.comment.id='103',
+    f=>f.issue.fields.updated='2026-12-18T01:00:00Z'
+  ]){
+    const f=await setup();
+    const h=await f.invoke();
+    assert.ok((await f.invoke('qa',h.version)).acceptedAt);
+    change(f);
+    assert.equal((await f.invoke()).ok,false);
+    assert.equal((await f.invoke('qa',h.version)).ok,false);
+  }
+});
+
+test('correction during storage write is detected on readback',async()=>{
+  const f=await setup();
+  const h=await f.invoke();
+  const save=f.store.set;
+  f.store.set=async(...args)=>{await save(...args);f.comment.id='changed';};
+  assert.equal((await f.invoke('qa',h.version)).ok,false);
+});
+
+test('indexing failure does not invite a duplicate comment or permit a claim',async()=>{
+  const f=await setup({fail:true});
+  assert.deepEqual(f.posted,{ok:true,commentId:'102',indexed:false});
+  assert.equal((await f.invoke()).ok,false);
+  assert.equal(f.writes,1);
+});
+
+test('late reads cannot cross sessions and old buttons cannot accept a different version',async()=>{
+  const f=await setup(),pending=Promise.withResolvers();
+  let state;
+  const room=makeRoom(()=>pending.promise,s=>state=s,()=>{});
+  const task=room.checkHandoff();
+  room.reset();
+  pending.resolve(await f.invoke());
+  await task;
+  assert.equal(state.handoff,null);
+  await room.checkHandoff();
+  const snapshot=state.handoff;
+  room.accept('Wait, stop the release.');
+  await room.checkHandoff(snapshot);
+  assert.equal(state.handoff,null);
+});
+
+test('acceptance disables a second click and pins the issue while the result is pending',async()=>{
+  const f=await setup();
+  let state,count=0;
+  const room=makeRoom((action,args)=>{
+    if(action==='acceptHandoff')count++;
+    return f.invoke('qa',args.version);
+  },s=>state=s,()=>{});
+  await room.checkHandoff();
+  const h=state.handoff;
+  const first=room.checkHandoff(h);
+  assert.equal(state.accepting,true);
+  room.reset();
+  await room.checkHandoff(h);
+  await first;
+  assert.equal(count,1);
+  assert.ok(state.handoff.acceptedAt);
+  assert.equal(state.posting,false);
+});
+
+test('a missing handoff preserves fresh issue facts but access failure clears them',async()=>{
+  const f=await setup({fail:true});
+  let state;
+  const room=makeRoom(()=>f.invoke(),s=>state=s,()=>{});
+  await room.checkHandoff();
+  assert.equal(state.handoff,null);
+  assert.equal(state.evidence.pending[0].key,'PROJ-88');
+  f.client.getIssueRaw=async()=>{throw Error('No access');};
+  await room.checkHandoff();
+  assert.equal(state.evidence,null);
+});
+
+import {relayBrief} from '../src/relayBrief.js';
+
+test('application assignees cannot take a personal handoff even with a human-looking name',async()=>{
+  const f=await setup({accountType:'app'});
+  const h=await f.invoke();
+  assert.equal(h.canAccept,false);
+  assert.equal((await f.invoke('qa',h.version)).ok,false);
+  const brief=await relayBrief(f.client,f.store,f.issue.key);
+  assert.equal(brief.appAssignee,true);
+  assert.match(brief.text,/application account/);
+  assert.equal(brief.acceptedAt,undefined);
+});
+
+test('Relay brief and panel agree on proposal, author-independent acceptance and visible blockers',async()=>{
+  const f=await setup();
+  const reader={get:f.store.get,set:()=>assert.fail('A brief must be read only')};
+  const proposed=await relayBrief(f.client,reader,f.issue.key);
+  const panel=await f.invoke();
+  assert.equal(proposed.handoffStatus,'proposed');
+  assert.equal(proposed.commentId,panel.commentId);
+  assert.equal(proposed.proposal,panel.plan);
+  assert.equal(proposed.acceptedAt,undefined);
+  assert.match(proposed.text,/PROJ-88/);
+  const accepted=await f.invoke('qa',panel.version);
+  const brief=await relayBrief(f.client,reader,'https://example.atlassian.net/browse/'+f.issue.key);
+  assert.equal(brief.handoffStatus,'accepted');
+  assert.equal(brief.acceptedAt,accepted.acceptedAt);
+  assert.match(brief.text,/Accepted by Sam/);
+  assert.doesNotMatch(JSON.stringify(brief),/sourceId|accountId|canAccept|Upgrade payment SDK|relay-accepted-/);
+  assert.equal(f.writes,1);
+});
+
+test('a timestamp-only change prompts recheck without leaking a historical proposal',async()=>{
+  const f=await setup();
+  const h=await f.invoke();
+  await f.invoke('qa',h.version);
+  f.issue.fields.updated='2026-12-18T01:00:00Z';
+  const brief=await relayBrief(f.client,f.store,f.issue.key);
+  assert.equal(brief.handoffStatus,'recheck');
+  assert.equal(brief.proposal,undefined);
+  assert.equal(brief.acceptedAt,undefined);
+  assert.equal(brief.blockers[0].key,'PROJ-88');
+  assert.doesNotMatch(brief.text,/Android|Accepted by/);
+});
+
+test('a reassignment between comment and acceptance reads suppresses stale ownership',async()=>{
+  const f=await setup();
+  const h=await f.invoke();
+  await f.invoke('qa',h.version);
+  const reader={get:async key=>{
+    if(key.startsWith('relay-accepted-'))f.issue.fields.assignee={accountId:'second',displayName:'Lee'};
+    return f.store.get(key);
+  }};
+  const brief=await relayBrief(f.client,reader,f.issue.key);
+  assert.equal(brief.handoffStatus,'recheck');
+  assert.equal(brief.assignee,'Lee');
+  assert.doesNotMatch(brief.text,/Sam|Android/);
+});
+
+test('missing handoff, denied Jira access and malformed keys never produce a verified brief',async()=>{
+  const f=await setup();
+  f.client.latestComment=async()=>null;
+  const brief=await relayBrief(f.client,f.store,f.issue.key);
+  assert.equal(brief.handoffStatus,'unverified');
+  assert.match(brief.text,/PROJ-88/);
+  f.client.getIssueRaw=async()=>{throw Error('denied');};
+  await assert.rejects(relayBrief(f.client,f.store,f.issue.key),/denied/);
+  assert.equal((await relayBrief(f.client,f.store,'')).kind,'usage');
+  assert.equal((await f.invoke(null,'fake')).ok,false);
+});

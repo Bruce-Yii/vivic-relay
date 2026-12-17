@@ -1,0 +1,156 @@
+"""Vivic local ASR protocol. Paraformer partials, English Whisper finals."""
+import asyncio
+import json
+import re
+import sys
+from pathlib import Path
+import numpy as np
+import websockets
+from faster_whisper import WhisperModel
+from faster_whisper.vad import get_speech_timestamps, VadOptions
+from overlap_stop import overlap_stop
+
+root = Path(__file__).resolve().parents[1] / "work"
+sys.path.insert(0, str(root / "vivic-live/vivic-live/local"))
+from asr_server import build
+
+model = build(str(root / "sherpa-onnx-streaming-paraformer-bilingual-zh-en"), 3, 450)
+finalizer = WhisperModel("base.en", device="cpu", compute_type="int8",
+                         download_root=str(root / "relay-hf"), local_files_only=True)
+
+
+def decode(audio):
+    segments, _ = finalizer.transcribe(audio, language="en", beam_size=5,
+                                      condition_on_previous_text=False, temperature=0)
+    return " ".join(s.text.strip() for s in segments).strip()
+
+
+def early_stop(samples):
+    # Only explicit playback controls can be emitted by this short lookahead.
+    # Padding ends this independent probe, never the main recognizer.
+    probe = model.create_stream()
+    probe.accept_waveform(16000, np.concatenate((samples, np.zeros(9600, dtype=np.float32))))
+    probe.input_finished()
+    while model.is_ready(probe):
+        model.decode_stream(probe)
+    word = model.get_result(probe).strip().lower()
+    return word
+
+
+async def probe_stop(ws, samples, key, current):
+    # A second decoder can hear a short overlapping "yes, stop" that
+    # Paraformer misses. Never finalize a turn or touch Jira from this probe.
+    words = await asyncio.to_thread(decode, samples)
+    if current() == key and re.fullmatch(r"(?:(?:yes|yeah|ok|okay)[,.!]?\s+)?stop(?:[,.!]?\s+(?:yes|yeah))?[.!]?", words, re.I):
+        await ws.send(json.dumps(dict(key=str(key), text="stop", definite=False)))
+
+
+async def session(ws):
+    stream = model.create_stream()
+    pcm = bytearray()
+    previous = ""
+    seq = total = checked = 0
+    onset = None
+    probed = False
+    fallback = None
+    control = ""
+    checked_ack = detected_ack = False
+    ack_word = ""
+    async for msg in ws:
+        if not isinstance(msg, bytes):
+            if msg != "EOS":
+                continue
+            msg = bytes(32000)
+        pcm.extend(msg)
+        total += len(msg)
+        frame = np.frombuffer(msg, "<i2").astype(np.float32) / 32768
+        if onset is None and len(frame) and np.mean(frame * frame) > 0.0001:
+            onset = total - len(msg)
+        if not probed and onset is not None and total-onset >= 640*32:
+            probed = True
+            offset = max(0, onset - 120*32 - (total-len(pcm)))
+            first = np.frombuffer(pcm[offset:], "<i2").astype(np.float32)/32768
+            word = early_stop(first)
+            control = word if word in {"wait", "stop", "pause", "hold on"} else ""
+            if word in {"yes","yeah"}:
+                ack_word=word
+                detected_ack=await asyncio.to_thread(overlap_stop,word,first)
+                if detected_ack:print("overlap-stop",total//32,flush=True)
+            if control:
+                await ws.send(json.dumps(dict(key=str(seq), text=control, definite=False)))
+        if onset is not None and not detected_ack and not control and not ack_word and fallback is None and total-onset >= 800*32:
+            offset = max(0, onset - 120*32 - (total-len(pcm)))
+            samples = np.frombuffer(pcm[offset:], "<i2").astype(np.float32)/32768
+            if len(samples)>=11200 and np.mean(samples[-960:]**2)<0.0001:
+                fallback = asyncio.create_task(probe_stop(ws, samples, seq, lambda: seq))
+            elif total-onset >= 1100*32:
+                control = "skip"
+        stream.accept_waveform(16000, frame)
+        while model.is_ready(stream):
+            model.decode_stream(stream)
+        partial = model.get_result(stream).strip()
+        if partial and partial != previous:
+            await ws.send(json.dumps(dict(key=str(seq), text=partial, definite=False)))
+            previous = partial
+        if re.fullmatch(r'(?:yes|yeah)[,.!?]*',partial,re.I):
+            ack_word=partial
+        if not detected_ack and not checked_ack and onset is not None and total-onset>=1000*32 and ack_word:
+            checked_ack=True
+            offset=max(0,onset-160*32-(total-len(pcm)))
+            sample=np.frombuffer(pcm[offset:],"<i2").astype(np.float32)/32768
+            detected_ack=await asyncio.to_thread(overlap_stop,ack_word,sample)
+            if detected_ack:print('overlap-stop',total//32,flush=True)
+        if total - checked < 5120:
+            continue
+        checked = total
+        audio = np.frombuffer(pcm, "<i2").astype(np.float32) / 32768
+        spans = get_speech_timestamps(audio, VadOptions(min_silence_duration_ms=450, speech_pad_ms=240))
+        if not spans:
+            if len(pcm) > 32000:
+                pcm = pcm[-16000:]
+                onset, probed = None, False
+                if fallback:
+                    fallback.cancel()
+                fallback, control = None, ""
+                checked_ack = detected_ack = False
+                ack_word = ""
+            continue
+        span = spans[0]
+        end = span["end"]
+        if end + 3200 > len(audio):
+            if len(audio) < 16000 * 20:
+                continue
+            # Continuous speech: split at a quiet 20 ms boundary in the last
+            # second. Preserve the rest, including the next speaker's onset.
+            frames = audio[-16000:].reshape(-1, 320)
+            end = len(audio) - 16000 + (int(np.argmin(np.mean(frames ** 2, axis=1))) + 1) * 320
+        base = (total - len(pcm)) // 32
+        text = await asyncio.to_thread(decode, audio[span["start"]:end])
+        if not detected_ack and overlap_stop(text,audio[span["start"]:end+2400]):
+            print('overlap-stop',total//32,flush=True)
+        if text:
+            await ws.send(json.dumps(dict(key=str(seq), text=text, definite=True,
+                                           start_ms=base + span["start"]//16, end_ms=base + end//16)))
+        pcm = pcm[end * 2:]
+        stream = model.create_stream()
+        # VAD may already have consumed the onset of the next speaker.
+        # Preserve the buffered tail for both streaming and final recognition.
+        stream.accept_waveform(16000, np.frombuffer(pcm, "<i2").astype(np.float32) / 32768)
+        previous = ""
+        checked_ack = detected_ack = False
+        ack_word = ""
+        if fallback:
+            fallback.cancel()
+        fallback, control = None, ""
+        onset, probed = None, False
+        seq += 1
+
+
+async def main():
+    async with websockets.serve(session, "127.0.0.1", 0, origins=[None], max_size=32768) as server:
+        print("asr ready on ws://127.0.0.1:" + str(server.sockets[0].getsockname()[1]), flush=True)
+        await asyncio.Future()
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

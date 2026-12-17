@@ -1,0 +1,257 @@
+# Codegeist 2026 — Context Card for Jira
+#
+# Submission surfaces:
+#   main category  -> Apps for Software Teams (jira:issuePanel)
+#   bonus prize 1  -> Best Agents  (rovo:agent + rovo:action)
+#   bonus prize 2  -> Best app with Atlassian MCP (rovo:mcp)
+#
+# app.id is written by `forge register`. The placeholder below is intentional:
+# it must be replaced with the real app id before `forge deploy`.
+
+app:
+  id: ari:cloud:ecosystem::app/00000000-0000-0000-0000-000000000000
+  runtime:
+    name: nodejs24.x
+  # Required because this manifest declares rovo:skill and rovo:mcp.
+  # Atlassian starts enforcing this field on 2027-01-05.
+  rovo:
+    tag: ctxcard
+    description: Check Jira readiness, visible blockers and the latest VIVIC Relay handoff.
+    keywords:
+      - context-card
+      - triage
+      - readiness
+
+modules:
+  jira:projectPage:
+    - key: relay-project
+      resource: relay-room
+      resolver:
+        function: resolver
+      title: VIVIC Relay
+
+  jira:issueAction:
+    - key: relay-meeting
+      resource: relay-room
+      resolver:
+        function: resolver
+      title: VIVIC Relay meeting
+      viewportSize: large
+
+  jira:issuePanel:
+    - key: context-card-panel
+      resource: main
+      resolver:
+        function: resolver
+      render: native
+      title: Context Card
+      icon: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
+      # `medium` clipped the panel heading and the score against the page's sticky header in
+      # a 1037px-wide issue view. Omitting the property lets Forge resize the panel to the
+      # space it is actually given, which is what the docs recommend for auto-sizing.
+      # Verified at 1920x1080 on the live site: 941px wide, heading not clipped, no overflow.
+      # viewportSize: medium
+
+  webtrigger:
+    - key: relay-voice
+      function: voiceIngress
+      response:
+        type: static
+        outputs:
+          - key: queued
+            statusCode: 202
+            body: 'queued'
+          - key: ignored
+            statusCode: 403
+            body: 'ignored'
+          - key: cueapp
+            statusCode: 200
+            body: 'app'
+          - key: cueperson
+            statusCode: 200
+            body: 'person'
+          - key: cuevacant
+            statusCode: 200
+            body: 'vacant'
+          - key: cueclear
+            statusCode: 200
+            body: 'clear'
+          - key: cueblocked
+            statusCode: 200
+            body: 'blocked'
+          - key: cuestatus
+            statusCode: 200
+            body: 'status'
+  function:
+    - key: voiceIngress
+      handler: index.voiceIngress
+    - key: resolver
+      handler: index.resolver
+    - key: buildContextCard
+      handler: index.buildContextCard
+    - key: listContextGaps
+      handler: index.listContextGaps
+    - key: generateFollowUps
+      handler: index.generateFollowUps
+    - key: postContextCard
+      handler: index.postContextCard
+    - key: auditProjectReadiness
+      handler: index.auditProjectReadiness
+    - key: readRelayHandoff
+      handler: index.readRelayHandoff
+
+  action:
+    - key: read-relay-handoff
+      name: Check latest Relay handoff
+      function: readRelayHandoff
+      actionVerb: GET
+      description: |
+        Check the latest VIVIC Relay meeting proposal, verified acceptance and
+        visible blockers. Use for handoffs, shift changes and rollout decisions.
+        Read only. Never accepts work or approves a release.
+      inputs:
+        issueKey:
+          title: Jira issue key
+          type: string
+          required: true
+          description: The issue under discussion, for example PROJ-142.
+
+    - key: read-context-card
+      name: Read context card
+      function: buildContextCard
+      actionVerb: GET
+      description: |
+        Build the decision-readiness card for one Jira issue. Returns what the issue
+        already answers, which context is missing, and a readiness score. Use this
+        before recommending any work on an issue.
+      inputs:
+        issueKey:
+          title: Jira issue key
+          type: string
+          required: true
+          description: The issue key to read, for example PROJ-142.
+
+    - key: list-context-gaps
+      name: List context gaps
+      function: listContextGaps
+      actionVerb: GET
+      description: |
+        Return only the missing-context signals for a Jira issue, each with the field
+        it came from and the literal evidence quote. Use this when the user asks why
+        an issue is not ready.
+      inputs:
+        issueKey:
+          title: Jira issue key
+          type: string
+          required: true
+          description: The issue key to inspect.
+
+    - key: generate-follow-ups
+      name: Generate follow-up questions
+      function: generateFollowUps
+      actionVerb: GET
+      description: |
+        Produce the ordered, deduplicated list of questions that would close a Jira
+        issue's context gaps. Each question names the Jira field it fills.
+      inputs:
+        issueKey:
+          title: Jira issue key
+          type: string
+          required: true
+          description: The issue key to interrogate.
+        limit:
+          title: Maximum questions
+          type: integer
+          required: false
+          description: How many questions to return, 1 to 8. Defaults to 5.
+
+    - key: post-context-card
+      name: Post context card as comment
+      function: postContextCard
+      actionVerb: CREATE
+      description: |
+        Post the context card to the Jira issue as a comment so the team keeps the
+        gaps and follow-up questions where the discussion already lives.
+      inputs:
+        issueKey:
+          title: Jira issue key
+          type: string
+          required: true
+          description: The issue key that receives the comment.
+
+    - key: audit-project-readiness
+      name: Audit project readiness
+      function: auditProjectReadiness
+      actionVerb: GET
+      description: |
+        Score every open issue in a Jira project for decision readiness and list the
+        worst offenders. Use this for sprint triage or backlog hygiene reviews.
+      inputs:
+        projectKey:
+          title: Jira project key
+          type: string
+          required: true
+          description: The project key to audit, for example PROJ.
+        limit:
+          title: Issues to scan
+          type: integer
+          required: false
+          description: How many open issues to scan, 1 to 50. Defaults to 25.
+
+  rovo:agent:
+    - key: context-card-agent
+      name: VIVIC Relay
+      description: Checks Jira readiness, current Relay handoffs, acceptance and unresolved dependencies.
+      prompt: resource:agent-resource;prompts/agent-prompt.md
+      conversationStarters:
+        - Is PROJ-101 ready to start?
+        - What context is missing on my current issue?
+        - Who accepted the latest Relay handoff on this issue, and what still blocks it?
+      actions:
+        - read-relay-handoff
+        - read-context-card
+        - list-context-gaps
+        - generate-follow-ups
+        - post-context-card
+        - audit-project-readiness
+      skills:
+        - context-card-briefing
+
+  rovo:skill:
+    - key: context-card-briefing
+      source:
+        dir: skills/context-card-briefing
+      dependencies:
+        tools:
+          - read-context-card
+          - list-context-gaps
+          - generate-follow-ups
+          - post-context-card
+
+  rovo:mcp:
+    - key: context-card-mcp
+      name: Context Card
+      tools:
+        - read-context-card
+        - list-context-gaps
+        - generate-follow-ups
+        - post-context-card
+        - audit-project-readiness
+
+resources:
+  - key: relay-room
+    path: resources/relay
+  - key: main
+    path: src/frontend/index.jsx
+  - key: agent-resource
+    path: resources/agent
+
+permissions:
+  scopes:
+    - read:jira-work
+    - write:jira-work
+    - storage:app
+
+  external:
+    fetch:
+      backend: []

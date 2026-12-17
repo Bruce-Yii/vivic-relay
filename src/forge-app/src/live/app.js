@@ -1,0 +1,280 @@
+import {liveLink} from './link.js';
+import {makeRoom} from './room.js';
+import {localVoice,speechBlocked} from './voice.js';
+import {answer} from './dialogue.js';
+
+export async function mount({invoke, context}) {
+  const $ = id => document.getElementById(id);
+  function node(parent,tag,text,cls='') {
+    const el = document.createElement(tag);
+    el.textContent=text;
+    el.className=cls;
+    parent.append(el);
+    return el;
+  }
+  function button(parent,label,handler,disabled=false,cls='') {
+    const el=node(parent,'button',label,cls);
+    el.disabled=disabled;
+    el.onclick=handler;
+    return el;
+  }
+  let audio='off', state, key, isDemo=false, fileVersion=0;
+  if(speechBlocked(document)){
+    for(const id of ['listen','lang','status'])$(id).hidden=true;
+    $('privacy').textContent='This page blocks on-device listening. Connect Vivic Live, import a meeting or type below. No audio is sent to a cloud service.';
+  }
+  const voice=localVoice(window,{
+    onPlayback(phase){
+      if(phase==='summary'){$('playback').textContent='Speaking summary… Full answer below.';return;}
+      $('playback').textContent=({speaking:'Speaking…',finished:'Answer finished',cancelled:'Playback cancelled',withdrawn:'Cancelled before playback',failed:'Playback unavailable. Read the answer below.'})[phase];
+    },
+    onStatus(mode,message){
+      audio=mode;
+      $('message').textContent=message;
+      if(state)render(state);
+    },
+    onFinal(text,spoken){room.accept(text,spoken);},
+    onUnfinished(){room.unfinished();},
+    onPartial(text){$('partial').textContent=text;},
+  });
+  function render(s){
+    state=s;
+    const active=audio==='listening' || audio==='checking';
+    $('install').hidden=audio!=='pack';
+    $('install').disabled=s.posting;
+    $('listen').textContent=active?'Stop listening':'Start listening';
+    $('listen').disabled=s.posting || audio==='installing';
+    $('lang').disabled=active || s.posting || audio==='installing';
+    $('status').className=active?'muted on':'muted';
+    $('status').textContent=audio==='listening'?'Listening':active?'Checking…':'Mic off';
+    $('reset').disabled=s.posting;
+    $('issues').disabled=s.posting;
+    $('add').disabled=s.posting;
+    $('draft').disabled=s.posting;
+    $('importer').hidden=!!s.turns.length || !key;
+    $('events').disabled=active || s.posting;
+    $('count').textContent=s.turns.length+(s.turns.length===1?' turn':' turns');
+    $('phase').textContent=s.accepting?'Accepting':s.reading?'Checking handoff':s.posting?'Posting':s.checking?'Checking Jira':s.checked?'Review':s.selected?'Check required':'Waiting';
+    $('notice').textContent=s.error||s.notice;
+    const reply=$('reply');
+    reply.replaceChildren();
+    reply.hidden=!s.query;
+    if(s.query){
+      const {topic,index,zh}=s.query;
+      node(reply,'small','Relay · Turn '+index+' · '+(key||'No issue selected'));
+      if(!key) node(reply,'p','Choose an issue first, then ask again.');
+      else if(s.checking||s.refreshing)node(reply,'p',zh?'正在核对 Jira…':'Checking Jira…');
+      else if(s.evidence){
+        const message=answer(s.evidence,topic,zh);
+        node(reply,'p',message);
+        const controls=node(reply,'div','','row');
+        button(controls,zh?'朗读回答':'Read answer aloud',()=>{
+          if(state.query===s.query && state.evidence===s.evidence && !state.refreshing &&
+             !voice.read(message,zh?'zh-CN':'en-US'))$('message').textContent='No local voice for this language.';
+        });
+        button(controls,zh?'停止朗读':'Stop reading',voice.stopAudio);
+      }else node(reply,'p','No verified answer. Refresh Jira to try again.');
+    }
+    $('source').hidden=!key;
+    $('refresh').disabled=s.refreshing || s.checking || s.posting;
+    const facts=$('facts'), evidence=s.evidence;
+    facts.replaceChildren();
+    if(evidence){
+      node(facts,'p',evidence.key+' · '+evidence.status);
+      node(facts,'p',evidence.appAssignee?answer(evidence,'owner',false):
+        evidence.assignee==='Unassigned'?'No one is assigned to this issue.':'Assigned to '+evidence.assignee+'. Assignment does not confirm a handoff.','muted');
+      if(!evidence.pending.length)node(facts,'p','No unresolved blocking links visible.');
+      for(const d of evidence.pending)node(facts,'p','Blocked by '+d.key+' · '+(d.status||'Unknown status'),'rule');
+    }
+    $('asof').textContent=s.refreshing||s.checking?'Checking Jira…':s.sourceError||
+      (s.observedAt?'Checked at '+new Date(s.observedAt).toLocaleTimeString():'Refresh to check this issue.');
+    $('receipt').textContent=s.receipt?'Last '+(isDemo?'simulated ':'')+'comment · '+s.receipt:'';
+    const list=$('transcript'), review=$('review');
+    list.replaceChildren();
+    review.replaceChildren();
+    const labels={ack:'Acknowledgment',question:'Question',control:'Playback control',correction:'Possible correction',statement:'Statement'};
+    for (const t of s.turns) {
+      const selected=s.selected===t;
+      const el=node(list,'div','','turn'+(selected?' selected':''));
+      node(el,'small','#'+t.index+' · '+labels[t.kind]);
+      node(el,'p',t.text);
+      if(t.replacedBy)node(el,'small','Revised in turn '+t.replacedBy+'. Restate this proposal to use it again.');
+      else if(t.invalidates && t.text.length<=400){
+        button(el,selected?'Recheck Jira':'Check this turn',()=>{
+          room.select(t.index);
+          if (innerWidth<741) $('right').scrollIntoView({block:'start'});
+        },s.posting || !key || (selected && s.checking));
+      } else if(t.text.length>400) node(el,'small','Shorten the proposal to 400 characters before reviewing.');
+    }
+    if(!s.selected){
+      if(key && !s.turns.length){
+        const row=node(review,'div','','row');
+        button(row,s.reading?'Checking handoff…':'Check latest handoff',()=>room.checkHandoff(),s.refreshing || s.reading || s.posting);
+        if(s.handoff){
+          const h=s.handoff;
+          node(review,'h3',(isDemo?'Simulation · ':'')+'Proposal · Comment '+h.commentId);
+          node(review,'p',h.plan,'box');
+          node(review,'p','Acceptance records responsibility for this version only. It does not approve release or change the assignee.','muted');
+          if(h.acceptedAt)node(review,'p',h.assignee+' accepted · '+new Date(h.acceptedAt).toLocaleString());
+          else if(h.canAccept){
+            const actions=node(review,'div','','row');
+            button(actions,isDemo?'Simulate acceptance as Sam':'I accept this handoff',()=>{
+              if(!['checking','listening'].includes(audio) && !$('draft').value.trim())room.checkHandoff(h);
+            },active || s.refreshing || !!$('draft').value.trim(),'primary');
+            if(active || $('draft').value.trim())node(review,'p','Finish listening and clear any unfinished text before accepting.');
+          }else node(review,'p',h.reason);
+          return;
+        }
+      }
+      node(review,'h3','Which plan should the team follow?');
+      node(review,'p',evidence?evidence.question:'Choose a work item and add a proposal to review it against Jira.');
+      for(const [n,msg] of [['01','Add a proposal by voice or text.'],['02','Check it against visible Jira dependencies.'],['03','Confirm the exact comment before posting.']]){
+        const row=node(review,'div','','example');
+        node(row,'b',n);
+        node(row,'span',msg);
+      }
+      node(review,'p','A new statement withdraws the previous preview. Nothing is posted automatically.','muted');
+      return;
+    }
+    node(review,'h3','Turn '+s.selected.index);
+    node(review,'p',s.selected.text);
+    if(s.checking)node(review,'p','Checking Jira… You can keep talking.','muted');
+    if(!s.checked)return;
+    const snapshot=s.checked;
+    const r=snapshot.review;
+    const speech=(r.pending.length?'Blocked by '+r.pending[0].key+
+      (r.pending.length>1?' and '+(r.pending.length-1)+' more. ':'. '):'No unresolved blocking links visible. ')+r.question;
+    const row=node(review,'div','','row');
+    button(row,'Read check aloud',()=>{
+      if(state.checked===snapshot && !state.refreshing && !voice.read(speech,'en-US')) $('message').textContent='No local English voice is available. Read the check below.';
+    },s.refreshing);
+    button(row,'Stop playback',voice.stopAudio);
+    node(review,'h3','Comment preview');
+    const box=node(review,'div','','box');
+    for(const line of r.lines)node(box,'p',line);
+    const drafting=!!$('draft').value.trim();
+    node(review,'p',active?'Stop listening and review the proposal before posting.':drafting?'Add or clear your unfinished turn before posting.':'Everyone who can read this issue can see the comment.','muted');
+    const controls=node(review,'div','','row');
+    button(controls,isDemo?'Simulate post':'Post proposal to '+key,()=>{
+      if(!['checking','listening'].includes(audio) && !$('draft').value.trim() && state.checked===snapshot){voice.stopAudio();room.post(snapshot);}
+    },active || drafting || s.posting || s.refreshing,'primary');
+  }
+  const room=makeRoom((name,data)=>invoke(name,{...data,issueKey:key}),render,voice.stopAudio);
+  const link=liveLink({invoke,room,voice,view:()=>state,
+    show(message,active){
+      $('pairCode').hidden=active;
+      $('pair').textContent=active?'Disconnect':'Connect live';
+      $('linkStatus').textContent=message;
+      if(!active)$('autoRead').checked=$('deskRead').checked=false;
+    },
+    speak(evidence,topic,sendCue){
+      if(($('autoRead').checked || $('deskRead').checked) && !document.hidden){
+        $('playback').textContent='Preparing playback…';
+        const summary=topic==='owner'?(evidence.appAssignee?'app':evidence.assignee==='Unassigned'?'vacant':'person')
+          :topic==='blockers'?(evidence.pending.length?'blocked':'clear'):'status';
+        if($('deskRead').checked){
+          $('playback').textContent='Routing summary to the paired desk';
+          void sendCue(summary).then(r=>{if(!r?.ok)$('playback').textContent='Desk summary unavailable';})
+            .catch(()=>{$('playback').textContent='Desk summary unavailable';});
+        }else if(!voice.read(answer(evidence,topic,false),'en-US',summary))
+          $('playback').textContent='No local voice available. Read the answer below.';
+      }
+    }
+  });
+  $('pair').onclick=()=>{
+    const code=$('pairCode').value.trim();
+    $('pairCode').value='';
+    void link.connect(key,code);
+  };
+  $('deskRead').onchange=()=>{
+    if($('deskRead').checked){$('autoRead').checked=false;voice.stopAudio();}
+  };
+  $('autoRead').onchange=()=>{
+    if($('autoRead').checked)$('deskRead').checked=false;
+    voice.stopAudio();
+    if($('autoRead').checked)window.speechSynthesis?.getVoices();
+  };
+  $('draft').oninput=()=>{if(state.handoff||state.checked)render(state);};
+  $('listen').onclick=()=>['off','pack'].includes(audio)?voice.start($('lang').value):voice.stop();
+  $('install').onclick=()=>voice.install($('lang').value);
+  $('lang').onchange=()=>voice.stop();
+  const refresh=()=>{if(key && !document.hidden)room.refresh();};
+  $('refresh').onclick=refresh;
+  function clearRoom(){
+    link.disconnect();
+    fileVersion++;
+    voice.stop();room.reset();
+    $('draft').value='';$('events').value='';$('fileError').textContent='';
+    $('importer').open=false;
+  }
+  $('events').onchange=async()=>{
+    const file=$('events').files[0],version=++fileVersion;
+    if(!file)return;
+    $('events').value='';
+    $('fileError').textContent='';
+    try{
+      if(file.size>48000)throw Error('Choose a shorter excerpt, up to 12,000 characters.');
+      const text=await file.text();
+      if(version===fileVersion && ['off','pack'].includes(audio))room.importEvents(text);
+    }catch(e){if(version===fileVersion)$('fileError').textContent=e.message;}
+  };
+  $('reset').onclick=()=>{clearRoom();refresh();};
+  for(const [id,question] of [['blockers','Relay, what is blocking us?'],['owner','Relay, who owns it?']]){
+    $(id).onclick=()=>{if(key && !state.posting)room.accept(question);};
+  }
+  document.querySelector('form').onsubmit=e=>{
+    e.preventDefault();
+    const value=$('draft').value;
+    $('draft').value='';
+    room.accept(value);
+  };
+  // Avoid polling an abandoned tab. Manual refresh and final server-side
+  // revalidation remain available even when the meeting is idle.
+  let lastActivity=Date.now();
+  const touch=()=>{lastActivity=Date.now();};
+  document.addEventListener('input',touch);
+  document.addEventListener('click',touch);
+  const timer=setInterval(()=>{
+    if((audio==='listening'||Date.now()-lastActivity<300000) &&
+        state.observedAt && Date.now()-state.observedAt>=60000) refresh();
+  },15000);
+  window.addEventListener('pagehide',()=>{clearInterval(timer);link.disconnect();voice.stop();});
+  document.addEventListener('visibilitychange',()=>{
+    // The local microphone desk can be in a second tab. Never speak while hidden.
+    if(document.hidden){$('deskRead').checked=$('autoRead').checked=false;voice.stop('Jira playback paused. A paired local microphone stays active until you end the session.');}
+    else {touch();refresh();}
+  });
+  try {
+    const ctx=await context();
+    key=ctx.extension?.issue?.key;
+    isDemo=!!ctx.simulated;
+    $('pairing').hidden=isDemo;
+    if(!key && ctx.extension?.project?.key){
+      const project=ctx.extension.project.key;
+      $('key').textContent=project+' · Loading work items…';
+      const result=await invoke('meetingChoices',{});
+      if(!result?.ok)throw Error();
+      $('chooser').hidden=false;
+      $('key').textContent=project;
+      if(!result.issues.length)$('message').textContent='No visible open issues. Open a specific issue to review it.';
+      for (const item of result.issues) {
+        node($('issues'),'option',item.key+' · '+item.summary).value=item.key;
+      }
+      $('issues').onchange=()=>{
+        clearRoom();
+        key=$('issues').value;
+        $('key').textContent=key||project;
+        render(state);
+        refresh();
+      };
+      return;
+    }
+    if (!key) throw Error();
+    $('key').textContent=(isDemo?'Local demo · ':'')+key;
+    render(state);
+    refresh();
+  } catch {
+    $('key').textContent='Jira unavailable';
+    $('message').textContent='Open this action from a Jira issue to check a proposal.';
+  }
+}

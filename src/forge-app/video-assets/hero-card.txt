@@ -1,0 +1,70 @@
+HERO — MOBL-71
+============================================================
+Summary:  Fix bug
+Status:   To Do
+Priority: Highest
+Assignee: (unassigned)
+
+SCORE: 0/100 (not-ready)
+Counts: 3 blocker / 2 risk / 3 hint
+
+VERDICT: MOBL-71 is not ready: 3 blocking gaps to close first.
+
+GAPS, in the order the panel lists them:
+
+1. [BLOCKER] Blocked by 1 unfinished issue
+   Field:    Linked issues
+   Why:      A blocking link still points at work that is not done. Starting now means building on a moving target.
+   Evidence: MOBL-70 (Blocks, status To Do)
+
+2. [BLOCKER] No owner
+   Field:    Assignee
+   Why:      Nobody is accountable for this work, so it cannot be started or tracked in a standup.
+   Evidence: Assignee: unassigned
+
+3. [BLOCKER] No description
+   Field:    Description
+   Why:      There is no shared statement of the problem, so any implementation is a guess.
+   Evidence: Description: (empty)
+
+4. [RISK] High priority with no date
+   Field:    Due date
+   Why:      Priority says "now" but nothing says when. Two high-priority issues then compete invisibly.
+   Evidence: Priority: Highest; Due date: none
+
+5. [RISK] Summary does not name the work
+   Field:    Summary
+   Why:      A reader cannot tell what will change or where. Expect re-explaining in every standup.
+   Evidence: Summary: "Fix bug"
+
+6. [HINT] Not routed to any area
+   Field:    Components / Labels
+   Why:      Nothing says which part of the product this touches, so it will not reach the right reviewer.
+   Evidence: Components: none; Labels: none
+
+7. [HINT] Urgent but undiscussed
+   Field:    Comments
+   Why:      Highest priority, no acceptance criteria, and no comments: the urgency was never written down for the people doing the work.
+   Evidence: Priority: Highest; Acceptance criteria: none; Comments: 0
+
+8. [HINT] Not estimated
+   Field:    Time tracking
+   Why:      Without an estimate the work cannot be compared against anything else in the sprint.
+   Evidence: Original estimate: none
+
+ASK BEFORE STARTING, in order:
+
+1. Can MOBL-71 start before MOBL-70 lands?
+   Fills: Linked issues — because Blocked by 1 unfinished issue
+
+2. Who owns MOBL-71?
+   Fills: Assignee — because No owner
+
+3. What is the current behaviour, and what should it become?
+   Fills: Description — because No description
+
+4. What is the date this must land, and what does it block?
+   Fills: Due date — because High priority with no date
+
+5. What specifically changes, and in which screen, service, or component?
+   Fills: Summary — because Summary does not name the work

@@ -1,0 +1,27 @@
+{
+  "name": "context-card-for-jira",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Codegeist 2026 — turns a Jira issue into a decision-ready context card.",
+  "scripts": {
+    "test": "node --test \"tests/*.test.js\"",
+    "verify": "node scripts/verify.mjs",
+    "lint": "forge lint",
+    "sync-docs": "node scripts/sync-test-count.mjs && node scripts/sync-demo-data.mjs"
+  },
+  "dependencies": {
+    "@forge/api": "^8.6.0",
+    "@forge/bridge": "7.5.0",
+    "@forge/kvs": "2.1.5",
+    "@forge/react": "^12.6.1",
+    "@forge/resolver": "^2.0.2",
+    "react": "^18.2.0"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^4.7.0",
+    "esbuild": "^0.25.12",
+    "vite": "^6.4.6",
+    "yaml": "^2.9.1"
+  }
+}

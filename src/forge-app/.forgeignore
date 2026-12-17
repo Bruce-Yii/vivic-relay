@@ -1,0 +1,52 @@
+# Files that must not ship inside the deployed Forge app.
+#
+# Without this, `forge deploy` uploads the tests and the internal notes along with the
+# runtime code. None of it is reachable at runtime, so it only inflates the deployment
+# and puts review notes in the artefact a judge downloads.
+#
+# No negation (!) patterns here on purpose: `*.md` plus `!skills/**/*.md` would be the
+# tidy way to drop the docs and keep SKILL.md, but that syntax is not documented for
+# .forgeignore, and silently dropping skills/context-card-briefing/SKILL.md would fail
+# the rovo:skill deploy. Listing only what is certainly safe to drop avoids that risk.
+#
+# Runtime code lives in src/, skills/ and resources/. Keep those out of this file.
+
+# Tests and local tooling
+tests/
+scripts/
+work/
+
+# Internal notes and documentation
+RELAY-TEST.md
+HANDOFF.md
+INSTALL.md
+SUBMISSION.md
+VIDEO-SCRIPT.md
+VIDEO-KIT.md
+DEMO-DATA.md
+README.md
+
+# Local tooling config the runtime never reads
+vite.config.js
+manifest.yml.orig
+
+# The demo-data seeder manifest. Kept in the repo because reseeding needs it, but it
+# declares a webtrigger and three admin scopes the app does not use, so it must never be
+# part of what a judge downloads. Forge only reads manifest.yml; this file is inert.
+manifest.yml.seeder
+
+# Editor and OS noise
+.git/
+.gitignore
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*.log
+
+# Build output and local state
+node_modules/
+out/
+.forge/
+coverage/
+*.tsbuildinfo

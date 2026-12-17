@@ -1,0 +1,33 @@
+{
+  "generatedAt": "2026-12-16T12:00:00.000Z",
+  "scores": [
+    {
+      "role": "hero",
+      "key": "MOBL-71",
+      "score": 0,
+      "band": "not-ready",
+      "onScreen": "0/100 — not-ready"
+    },
+    {
+      "role": "contrast",
+      "key": "MOBL-72",
+      "score": 100,
+      "band": "ready",
+      "onScreen": "100/100 — ready"
+    },
+    {
+      "role": "halfway",
+      "key": "MOBL-73",
+      "score": 66,
+      "band": "needs-work",
+      "onScreen": "66/100 — needs-work"
+    }
+  ],
+  "toolNames": [
+    "read-context-card",
+    "list-context-gaps",
+    "audit-project-readiness"
+  ],
+  "blockerKey": "MOBL-70",
+  "testCount": "141"
+}

@@ -1,0 +1,47 @@
+HALFWAY — MOBL-73
+============================================================
+Summary:  Add retry to the webhook delivery worker
+Status:   To Do
+Priority: Medium
+Assignee: Context Card for Jira
+
+SCORE: 66/100 (needs-work)
+Counts: 1 blocker / 0 risk / 3 hint
+
+VERDICT: MOBL-73 can start, but expects rework: 1 blocking gap still open.
+
+GAPS, in the order the panel lists them:
+
+1. [BLOCKER] No acceptance criteria
+   Field:    Description
+   Why:      Nothing states what "done" means, so review becomes an opinion and the bug can come straight back.
+   Evidence: No "Given/When/Then", "acceptance criteria", or checklist found in the description
+
+2. [HINT] Not routed to any area
+   Field:    Components / Labels
+   Why:      Nothing says which part of the product this touches, so it will not reach the right reviewer.
+   Evidence: Components: none; Labels: none
+
+3. [HINT] Not estimated
+   Field:    Time tracking
+   Why:      Without an estimate the work cannot be compared against anything else in the sprint.
+   Evidence: Original estimate: none
+
+4. [HINT] No stated reason
+   Field:    Description
+   Why:      The description says what to build but never why, so a reviewer cannot judge a trade-off.
+   Evidence: Description has 220 chars but no because/so that/goal phrasing
+
+ASK BEFORE STARTING, in order:
+
+1. What must be true for a reviewer to accept this without discussion?
+   Fills: Description — because No acceptance criteria
+
+2. Which area or team owns this?
+   Fills: Components / Labels — because Not routed to any area
+
+3. Roughly how much work is this — an hour, a day, a week?
+   Fills: Time tracking — because Not estimated
+
+4. What breaks, or what becomes possible, if this ships?
+   Fills: Description — because No stated reason
