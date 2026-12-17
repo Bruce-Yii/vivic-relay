@@ -1,6 +1,6 @@
 # Submission preparation
 
-See the [team roadmap](../../ROADMAP.md) for release gates. Run npm run verify locally (324 tests plus documentation checks).
+See the [team roadmap](../../ROADMAP.md) for release gates. Run npm run verify locally (340 tests plus documentation checks).
 
 Context Card deductions per signal
 

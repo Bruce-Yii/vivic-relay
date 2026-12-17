@@ -1,0 +1,51 @@
+1
+00:00:00,000 --> 00:00:02,760
+Release Android and iOS to twenty five percent.
+
+2
+00:00:02,800 --> 00:00:09,727
+Wait. Android only. Five percent. Keep iOS on hold.
+
+3
+00:00:09,767 --> 00:00:15,293
+Which version will the engineer see? Here's VIVIC Relay, a meeting assistant built on Forge for Jira.
+
+4
+00:00:15,333 --> 00:00:20,727
+In this sample meeting, the first proposal is already under review. Then someone corrects it.
+
+5
+00:00:20,767 --> 00:00:28,060
+Relay retires the old proposal. You can still see what changed, but only the five percent plan reaches
+the comment preview.
+
+6
+00:00:28,100 --> 00:00:29,927
+What's blocking us?
+
+7
+00:00:29,967 --> 00:00:36,793
+There's a linked dependency waiting for quality assurance. We can see why the release is on hold,
+without leaving the meeting.
+
+8
+00:00:36,833 --> 00:00:38,493
+Who owns it?
+
+9
+00:00:38,533 --> 00:00:42,860
+Sam is assigned. But has Sam actually taken responsibility for this plan?
+
+10
+00:00:42,900 --> 00:00:50,327
+Open the latest handoff. Here the sample proposal includes a stop condition. Sam can review the
+exact version before accepting.
+
+11
+00:00:50,367 --> 00:00:55,060
+The receipt records who accepted that version. The release itself still needs approval.
+
+12
+00:00:55,100 --> 00:01:01,827
+Try the read only example in Jira. Interrupt the first plan. Then check exactly what your teammate
+would receive.

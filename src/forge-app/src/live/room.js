@@ -44,7 +44,7 @@ export function makeRoom(invoke, render, interrupt, now=Date.now) {
   }
   function accept(text, playback='') {
     const value = text.trim();
-    if (state.posting || !value || (playback && normalize(playback)===normalize(value))) return;
+    if (state.accepting || !value || (playback && normalize(playback)===normalize(value))) return;
     if(state.reading){guard.invalidate();set({reading:false});}
     if (state.turns.length >= 200) {
       interrupt();guard.invalidate();
@@ -60,6 +60,11 @@ export function makeRoom(invoke, render, interrupt, now=Date.now) {
         set({checking:false,refreshing:false,checked:state.checking?null:state.checked});
       }
       const query={topic,index:t.index,zh:/\p{Script=Han}/u.test(value)};
+      if(state.posting){
+        set({turns:[{...t,kind:'question',invalidates:false},...state.turns],
+          query,followUntil:now()+30000,evidence:null,refreshing:true});
+        return;
+      }
       set({turns:[{...t,kind:'question',invalidates:false},...state.turns],query,followUntil:now()+30000});
       return refresh();
     }
@@ -150,21 +155,29 @@ export function makeRoom(invoke, render, interrupt, now=Date.now) {
   }
   async function post(expected) {
     if (state.example || !expected || state.checked!==expected || state.posting || state.refreshing) return;
+    // A late transcript may supersede the selected turn while Jira is writing.
+    // Keep the receipt tied to what the user actually confirmed.
+    const submitted=state.selected;
     set({posting:true,checked:null,error:''});
     try {
-      const result = await invoke('postRelay',{plan:state.selected.text,revision:expected.revision});
+      const result = await invoke('postRelay',{plan:submitted.text,revision:expected.revision});
       if (!result?.ok || !result.commentId) {
         if(result?.message){set({error:result.message});return;}
         throw new Error();
       }
-      const revised=state.turns.some(t=>t.index===state.selected.index && t.replacedBy==='desk');
-      set({receipt:result.commentId,selected:null,notice:revised?
+      const revised=state.turns.some(t=>t.index===submitted.index && t.replacedBy==='desk');
+      set({receipt:result.commentId,selected:null,notice:state.selected!==submitted?
+        'Jira recorded turn '+submitted.index+' before the change. Check the comment and review the new proposal separately.':revised?
         'Comment posted during a change in Vivic Live. Check Jira and restate the corrected plan.':result.indexed===false?
         'Comment posted. Handoff tracking unavailable. Check Jira before taking action.':
         'Proposal recorded. The owner has not confirmed acceptance.'});
     } catch {
       set({error:'No confirmed write. Check Jira comments for an existing post, then review the latest issue.'});
-    } finally { set({posting:false}); }
+    } finally {
+      const queued=state.refreshing && state.query;
+      set({posting:false,refreshing:false});
+      if(queued)void refresh();
+    }
   }
   reset();
   function checkHandoff(expected=null){

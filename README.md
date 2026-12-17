@@ -8,6 +8,10 @@ Relay retires the old preview, shows the current Jira assignee and visible block
 
 ## Try the meeting without Jira
 
+[Watch the 62-second walkthrough](https://github.com/Bruce-Yii/vivic-relay/raw/refs/heads/main/demo/Relay-demo-v1.mp4) · [English subtitles](demo/Relay-en.srt)
+
+This first cut uses the local UI, sample issues and synthesized voices. The handoff example is a separate simulation. The Jira installation walkthrough above covers live issue checks.
+
 [Download the offline meeting](https://github.com/Bruce-Yii/vivic-relay/raw/refs/heads/main/demo/VIVIC-Relay.html) and open the saved HTML file in a browser. Choose **Try read-only example** → **Interrupt with a correction**. Check that Android at 5% replaces both platforms at 25%. The file uses sample issues, blocks network requests and needs no microphone or account.
 
 To build from source, use Node 24 and npm. From the repository root run

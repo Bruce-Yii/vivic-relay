@@ -66,7 +66,17 @@ export async function relayReview(client, key, input, publish = false, store = n
       return {ok:false,kind:'unreserved',message:'Could not reserve this version. Another post may be in progress. Check Jira comments before retrying in two minutes.'};
     }
   }
-  const commentId = await client.addComment(key, doc);
+  let commentId;
+  try {
+    commentId = await client.addComment(key, doc);
+  } catch (error) {
+    // No unconditional delete here: a delayed response could release a
+    // different caller's newer claim for the same revision.
+    if (store && error?.name==='JiraError' && error.status===403) {
+      return {ok:false,kind:'forbidden',message:'Jira denied comment permission. Ask an authorized teammate to review this plan after the two-minute reservation expires.'};
+    }
+    throw error;
+  }
   if(!commentId)return {ok:false,message:'No receipt from Jira. Check the issue comments before posting again.'};
   const receipt={ok:true,commentId};
   if(!store)return receipt;
