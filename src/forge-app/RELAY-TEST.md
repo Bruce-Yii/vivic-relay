@@ -2,7 +2,7 @@
 
 ## Try a release decision without a microphone
 
-The installation page is titled **Context Card for Jira**. Choose **Get app**. Production 2.12.0 includes **VIVIC Relay** and **Try read-only example**. No audio setup, external API key or test comment is required.
+The installation page is titled **Context Card for Jira**. Choose **Get app**. Production 2.13.0 includes **VIVIC Relay** and **Try read-only example**. No audio setup, external API key or test comment is required.
 
 1. In a Jira project open **VIVIC Relay** and choose a work item. Alternatively open **VIVIC Relay meeting** under **More actions** on an issue. Check the issue key before continuing.
 2. Select **Try read-only example**. The two example statements are scripted. Jira supplies the visible issue status, assignment and blockers. The first proposal covers Android and iOS at 25%.
