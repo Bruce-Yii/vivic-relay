@@ -117,6 +117,20 @@ export function makeRoom(invoke, render, interrupt, now=Date.now) {
       }
     });
   }
+  function deskRevision(){
+    // Only a revision signal crosses the pairing. The replacement wording
+    // stays on the desk until someone restates it in this room.
+    const turns=state.turns.map(t=>t.invalidates && !t.replacedBy ? {...t,replacedBy:'desk'} : t);
+    if(state.posting){
+      set({turns,notice:'Vivic Live reported a change during submission. Verify the result in Jira.'});
+      return;
+    }
+    guard.invalidate();
+    interrupt();
+    set({turns,selected:null,checked:null,checking:false,refreshing:false,reading:false,
+      query:null,followUntil:0,handoff:null,error:'',
+      notice:'Proposal changed in Vivic Live. Restate the current plan before reviewing.'});
+  }
   function unfinished(){
     if(state.posting)return;
     guard.invalidate();
@@ -133,7 +147,9 @@ export function makeRoom(invoke, render, interrupt, now=Date.now) {
         if(result?.message){set({error:result.message});return;}
         throw new Error();
       }
-      set({receipt:result.commentId,selected:null,notice:result.indexed===false?
+      const revised=state.turns.some(t=>t.index===state.selected.index && t.replacedBy==='desk');
+      set({receipt:result.commentId,selected:null,notice:revised?
+        'Comment posted during a change in Vivic Live. Check Jira and restate the corrected plan.':result.indexed===false?
         'Comment posted. Handoff tracking unavailable. Check Jira before taking action.':
         'Proposal recorded. The owner has not confirmed acceptance.'});
     } catch {
@@ -157,5 +173,5 @@ export function makeRoom(invoke, render, interrupt, now=Date.now) {
           result?.kind==='recheck'?result.message:'No current handoff verified. Check the latest Jira comment and permissions.'});
     });
   }
-  return { accept,select,post,reset,refresh,importEvents,checkHandoff,unfinished };
+  return { accept,select,post,reset,refresh,importEvents,checkHandoff,unfinished,deskRevision };
 }

@@ -98,7 +98,8 @@ export async function mount({invoke, context}) {
       const el=node(list,'div','','turn'+(selected?' selected':''));
       node(el,'small','#'+t.index+' · '+labels[t.kind]);
       node(el,'p',t.text);
-      if(t.replacedBy)node(el,'small','Revised in turn '+t.replacedBy+'. Restate this proposal to use it again.');
+      if(t.replacedBy==='desk')node(el,'small','Revised in Vivic Live. Restate the current plan here.');
+      else if(t.replacedBy)node(el,'small','Revised in turn '+t.replacedBy+'. Restate this proposal to use it again.');
       else if(t.invalidates && t.text.length<=400){
         button(el,selected?'Recheck Jira':'Check this turn',()=>{
           room.select(t.index);

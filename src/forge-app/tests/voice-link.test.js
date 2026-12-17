@@ -102,3 +102,45 @@ test('desk audio accepts only a bound, fresh category and never issue text',asyn
   await call('disconnect');
   assert.equal((await send('cue')).outputKey,'ignored');
 });
+
+test('a revision from the paired desk invalidates a pending review without fabricating a transcript',async()=>{
+  let state,reads=0;
+  const pending=Promise.withResolvers();
+  const room=makeRoom(()=>{reads++;return pending.promise;},s=>state=s,()=>{});
+  room.accept('Release both at 25%.');
+  const reviewing=room.select(1);
+  const link=liveLink({room,view:()=>state,voice:{stopAudio(){}},show(){},speak(){},
+    invoke:async(name,{op})=>({ok:true,command:op==='next'?'revise':undefined})});
+  try{
+    await link.connect(issueKey,code);
+    await flush();
+    pending.resolve({ok:true,review:{plan:'Release both at 25%.'},revision:'old'});
+    await reviewing;
+    await room.select(1);
+    assert.equal(reads,1);
+    assert.equal(state.checked,null);
+    assert.equal(state.selected,null);
+    assert.equal(state.turns.length,1);
+    assert.match(state.notice,/Vivic Live/);
+    room.accept('Android only at 5%.');
+    assert.equal(state.turns[0].invalidates,true);
+    assert.equal(state.turns[1].replacedBy,'desk');
+  }finally{link.disconnect();}
+});
+
+test('a desk change while Jira writes preserves the receipt and warns about the older plan',async()=>{
+  let state;
+  const write=Promise.withResolvers();
+  const room=makeRoom((op,args)=>op==='postRelay'?write.promise:
+    {ok:true,review:{plan:args.plan},revision:'first'},s=>state=s,()=>{});
+  room.accept('Both platforms at 25%.');
+  await room.select(1);
+  const posting=room.post(state.checked);
+  room.deskRevision();
+  write.resolve({ok:true,commentId:'77'});
+  await posting;
+  assert.equal(state.receipt,'77');
+  assert.match(state.notice,/posted during a change/);
+  await room.select(1);
+  assert.equal(state.checked,null);
+});

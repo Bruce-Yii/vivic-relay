@@ -25,7 +25,7 @@ export function liveLink({invoke,room,voice,view,show,speak}){
     const stillCurrent=()=>a===active&&generation===serial;
     if(command==='interrupt'){show(stopped?'Playback interrupted':'Listening for the next turn…',true);return;}
     if(command==='revise'){
-      room.unfinished();
+      room.deskRevision();
       show('Proposal changed in Vivic Live. Restate it here to review.',true);
       return;
     }
