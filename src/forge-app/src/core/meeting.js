@@ -13,7 +13,10 @@ export function classifyTurn(text, playback = '') {
   if (/[?？]\s*$/.test(text) || /^(?:who|what|when|where|why|how|which|can we|should we)\b|(?:哪条|为什么|怎么办|吗|么)[。！]?$/iu.test(spoken)) {
     return {kind:'question', interrupt};
   }
-  if (/^(?:wait\b|hold on\b|actually\b|correction\b|instead\b|等等|等一下|不对|改成|更正|先别|不是)/iu.test(spoken)) {
+  // ASR can merge a listener's acknowledgment and the next speaker's
+  // correction. Ignore the preface only for classification, never for posting.
+  const revision = spoken.replace(/^(?:(?:okay|ok|yeah|yes|right)\b[\s,.!，。！]+|(?:嗯+|好的?|对)[\s,.!，。！]*)+/iu, '');
+  if (/^(?:wait\b|hold on\b|actually\b|correction\b|instead\b|等等|等一下|不对|改成|更正|先别|不是)/iu.test(revision)) {
     return {kind:'correction', interrupt};
   }
   return {kind:'statement', interrupt};

@@ -174,3 +174,21 @@ test('long acknowledgments leave a follow-up open and an explicit new question t
   assert.equal(f.state.query.topic,'owner');
   assert.equal(f.calls.length,2);
 });
+
+test('a merged acknowledgment and correction retires the old plan without rewriting the quote',async()=>{
+  for(const text of ['Okay, wait, Android only at 5%.','Yeah. Actually, Android only at 5%.','嗯，不对，只发安卓 5%。','好的，等等，改成安卓 5%。']){
+    const f=setup();
+    f.room.accept('Both platforms at 25%.');
+    await f.room.select(1);
+    assert.ok(f.state.checked);
+    f.room.accept(text);
+    assert.equal(f.state.turns[0].kind,'correction',text);
+    assert.equal(f.state.turns[1].replacedBy,2);
+    assert.equal(f.state.checked,null);
+    await f.room.select(1);
+    assert.equal(f.calls.length,1);
+    await f.room.select(2);
+    assert.equal(f.calls.at(-1)[1].plan,text);
+    assert.equal(duringPlayback(text,'The current release is blocked by APP-3.',false),'stop');
+  }
+});
