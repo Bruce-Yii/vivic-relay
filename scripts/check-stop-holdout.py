@@ -20,6 +20,9 @@ def take(label):
 if '--full' in sys.argv:
     decode=runpy.run_path(str(Path(__file__).with_name('vivic-asr.py')))['decode']
 extra='--extra' in sys.argv
+stream_cases=[] if '--stream' in sys.argv else None
+if stream_cases is not None and not extra:
+    raise SystemExit('Use --extra --stream for the speaker-disjoint replay')
 if extra:
     # Consume the entire original regression cohort before reserving new pairs.
     for kind in ('stop','yes','stop','yes','left'):take(kind)
@@ -47,6 +50,9 @@ for label in (['overlap','yes'] if extra else ['stop','yes','overlap','other']):
                 t={0:22,7:41,10:60}[i]
                 idx=t*16000-6400
                 replay[idx:idx+32000]=mix.clip(-1,1)
+        if stream_cases is not None:
+            stream_cases.append(np.pad(mix,(0,16000)))
+            continue
         times=list(detect(io.BytesIO((mix.clip(-1,1)*32767).astype('<i2').tobytes())))
         hits.append(bool(times))
         if not times and '--full' in sys.argv:
@@ -55,4 +61,9 @@ for label in (['overlap','yes'] if extra else ['stop','yes','overlap','other']):
             elif re.fullmatch(r'(?:(?:yes|yeah|okay|ok)[,.!]?\s+)?stop(?:[,.!]?\s+(?:yes|yeah))?[.!]?',text,re.I):fallback+=1
     if label=='overlap' and '--replay' in sys.argv:
         sf.write(data['work']/'room-missed.wav',replay,sr,subtype='PCM_16')
-    print(label,sum(hits),len(hits),'fallback',fallback,'overlap detector',repaired,flush=True)
+    if stream_cases is None:
+        print(label,sum(hits),len(hits),'fallback',fallback,'overlap detector',repaired,flush=True)
+
+if stream_cases is not None and __name__=='__main__':
+    runpy.run_path(str(Path(__file__).with_name('check-overlap-stream.py')),
+                   init_globals={'holdout':stream_cases})
