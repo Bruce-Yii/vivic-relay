@@ -4,7 +4,7 @@ A release lead says “Both platforms at 25%.” Someone interrupts with “Wait
 
 Relay retires the old preview, shows the current Jira assignee and visible blockers, and asks a human to confirm the comment. The assigned teammate can acknowledge that specific version. A later correction or changed evidence calls for review. Nothing here deploys software or changes the assignee.
 
-[项目进度](ROADMAP.md) · [Jira walkthrough](src/forge-app/RELAY-TEST.md) · [Dependencies](THIRD_PARTY.md)
+[项目进度表 · 2026-12-18](ROADMAP.md) · [Jira walkthrough](src/forge-app/RELAY-TEST.md) · [Dependencies](THIRD_PARTY.md)
 
 ## Try the meeting without Jira
 
