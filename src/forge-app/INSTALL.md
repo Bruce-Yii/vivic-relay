@@ -1,13 +1,22 @@
-> Historical Context Card regression fixture. See [Relay](../../README.md) for current setup.
-
 # VIVIC Relay and Context Card for Jira — installation and test guide
 
-> **Release scope** — The production link currently installs Context Card v2.11.0.
-> For VIVIC Relay, see the [read-only release example](RELAY-TEST.md). The production
-> link cannot be used to verify Relay until that release is deployed and installed.
+> **Production 2.12.0** includes VIVIC Relay and Context Card. Both Relay entry
+> points were verified on the existing Jira demo site. A separate installation
+> on a second site using the distribution link is still pending.
 
-> For judges. This takes about 6 minutes on a Jira Cloud site where you are an admin.
-> No external service, no API key, no account to create.
+## First run after installation
+
+1. Open any issue you can read. In **More actions** choose **VIVIC Relay meeting**.
+   If your site also has test builds, choose the entry without a development or staging suffix.
+2. Select **Try read-only example** and **Interrupt with a correction**.
+   Compare the superseded 25% plan with the current Android 5% plan under **What changed**.
+   The example uses your Jira evidence. It never posts a comment or changes the issue.
+3. Click **What’s blocking us?** and compare the answer with the visible issue links.
+   An empty list cannot establish approval. **Exit example** clears both turns.
+4. To switch issues, open **VIVIC Relay** in project navigation and pick another work item.
+   The project page lists up to 50 visible open items. Use the issue action for other items.
+
+See the [full meeting walkthrough](RELAY-TEST.md) for optional voice input and write tests.
 
 ## What this app does
 
@@ -44,7 +53,7 @@ an app whose modules the site cannot host. So a site without Rovo cannot install
 all — this is an Atlassian platform rule, not a choice this app made.
 
 The Codegeist development sites are provisioned with Rovo Enterprise, and a standard Atlassian
-Cloud trial may not have it. If the install page refuses, that is the cause.
+Cloud trial may not have it. If installation fails, check the site permissions, Rovo availability and the exact error before retrying.
 
 ### What is and is not verified
 
@@ -65,8 +74,8 @@ issue passes 14 days, and the comment count, which the *Urgent but undiscussed* 
 
 ## Step 1 — Install the app
 
-1. Open the installation link supplied with the submission.
-2. Choose the Jira Cloud site you want to install into.
+1. Open the complete installation link supplied with the submission. The Atlassian listing is **Context Card for Jira**. Check that it says **For Jira**, then choose **Get app**.
+2. Choose a Jira Cloud site you administer. After installation, look for **VIVIC Relay** in project navigation.
 3. Review the requested scopes and click **Accept**.
 
 The app requests only:

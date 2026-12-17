@@ -30,4 +30,4 @@ Open **VIVIC Relay** in the project or **VIVIC Relay meeting** on an issue. Use 
 
 ## Release status · 2026-12-18
 
-Development preview for Codegeist 2026, Apps for Software Teams. The earlier production build only includes Context Card. Independent installation and two-account acceptance still need live verification. [Voice mode](docs/RELAY-SPEECH-TEST.md) is experimental and needs separate local setup. No hosted installation, credentials, meeting recordings or private site configuration are included.
+Codegeist 2026, Apps for Software Teams. Production 2.12.0 includes Relay. The project page and issue action were verified on the existing Jira demo site. Independent installation and two-account acceptance still need live verification. [Voice mode](docs/RELAY-SPEECH-TEST.md) is experimental and needs separate local setup. No hosted installation, credentials, meeting recordings or private site configuration are included.

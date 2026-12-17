@@ -59,5 +59,10 @@ if __name__=='__main__':
         print('turns',len(lines),'of',len(cases))
         hits=[int(l.split()[-1]) for l in logs.decode().splitlines() if ' keyword ' in l]
         print('keyword timing',hits)
+        # Each three-second case starts its stop sample at 400 ms.
+        # Use stream sample positions, not delivery or physical output times.
+        delays=[h%3000-400 for h in hits]
+        print('keyword detection from onset (stream ms)',delays)
+        print('equal-peak overlap (stream ms)',[h%3000-400 for h in hits if (h//3000)%4==2])
         assert [h//3000 for h in hits]==[i for i in range(len(cases)) if i%4!=3]
         assert all(400<=h%3000<=1350 for h in hits)

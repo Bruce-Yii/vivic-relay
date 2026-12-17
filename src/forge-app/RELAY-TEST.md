@@ -2,9 +2,9 @@
 
 ## Try a release decision without a microphone
 
-Use the staging build or a build that includes **Try read-only example**. The existing production link still delivers the earlier Context Card version. No audio setup, external API key or test comment is required.
+The installation page is titled **Context Card for Jira**. Choose **Get app**. Production 2.12.0 includes **VIVIC Relay** and **Try read-only example**. No audio setup, external API key or test comment is required.
 
-1. In a Jira project open **VIVIC Relay** and choose a work item. Alternatively open **VIVIC Relay meeting** from the issue actions menu. Check the issue key before continuing.
+1. In a Jira project open **VIVIC Relay** and choose a work item. Alternatively open **VIVIC Relay meeting** under **More actions** on an issue. Check the issue key before continuing.
 2. Select **Try read-only example**. The two example statements are scripted. Jira supplies the visible issue status, assignment and blockers. The first proposal covers Android and iOS at 25%.
 3. Select **Interrupt with a correction**. You can click while Jira is still checking. Under **What changed**, the superseded plan should be crossed out. The current proposal covers Android at 5% and holds iOS. Only that proposal should be in the comment preview. Posting is disabled throughout the example.
 4. Ask **What’s blocking us?** or **Who owns it?**. Compare the answers with your work item. No visible blocker does not establish release approval. **Exit example** clears the sample turns. If a meeting is already in progress, finish it before starting an example.
@@ -29,13 +29,13 @@ Check **MOBL-71** for the blocker and owner, then disconnect and repeat with a f
 
 Use a disposable issue on your own development site.
 
-After installation on a fresh site, open an issue from its project and check the meeting title and issue key. Verify the listed assignee and visible blockers against Jira, then repeat from the project page. Record the installed version, site, issue key and both outcomes. A missing meeting action on the older production build is expected.
+After installation on a fresh site, open an issue from its project and check the meeting title and issue key. Verify the listed assignee and visible blockers against Jira, then repeat from the project page. Record the installed version, site, issue key and both outcomes. If the meeting action is missing, check the installed version and site permissions.
 
 If Jira blocks local recognition, the meeting displays an explanation in place of **Start listening**. Import **David-hey.jsonl** from the review kit. Expect seven turns and one selectable proposal. Check turn 2. Only Android at 5% should appear in the preview. Add “Wait, cancel the rollout.” Verify that the preview disappears. No comment is needed.
 
 ## Live meeting window
 
-From the project navigation open **VIVIC Relay** and select a recent open work item. Changing the issue clears the session. Alternatively, open **VIVIC Relay meeting** from the issue actions menu. Issue actions always use the issue you opened. The project view shows up to 50 open issues.
+From the project navigation open **VIVIC Relay** and select a recent open work item. Changing the issue clears the session. Alternatively, open **VIVIC Relay meeting** under **More actions** on an issue. Issue actions always use the issue you opened. The project view shows up to 50 open issues.
 
 Before typing, check **Jira evidence** for the issue status, assignee, visible blockers and last check time. This read sends the issue key alone. Refresh is automatic while the window is visible and active, roughly every 60–75 seconds after a successful read. It pauses after five idle minutes unless listening. Use **Refresh** to check sooner. A changed source or failed refresh withdraws the preview. Jira is checked again on submission.
 
@@ -57,7 +57,7 @@ Use two human accounts that can see the same test issue and blocking links. A di
 
 ## Cross-check in Rovo
 
-Select **VIVIC Relay** in Rovo. The earlier production agent is named Context Card Agent. Ask “Who accepted the latest VIVIC Relay handoff on PROJ-142, and what is blocking it?” Substitute your actual key. Compare its answer with **Check latest handoff** on the same issue.
+Select **VIVIC Relay** in Rovo. Ask “Who accepted the latest VIVIC Relay handoff on PROJ-142, and what is blocking it?” Substitute your actual key. Compare its answer with **Check latest handoff** on the same issue.
 
 - Before a proposal exists, expect no verified acceptance. The agent may still show the current assignee and visible blockers.
 - After the assigned teammate accepts, compare the proposal, Jira comment ID and acceptance timestamp. Ask again without naming the issue.
