@@ -56,6 +56,16 @@ export async function relayReview(client, key, input, publish = false, store = n
     return {ok:false,message:'The issue or plan changed. Review the latest evidence before posting.'};
   }
   const doc = {type:'doc',version:1,content:review.lines.map(line=>paragraph(text(line)))};
+  // The UI lock is per window. Claim this exact revision across resolvers
+  // before calling Jira. Keep the claim after ambiguous network failures.
+  if(store){
+    try {
+      await store.set('relay-post-'+revision,{pending:true},
+        {...createOnly,ttl:{unit:'MINUTES',value:2}});
+    } catch {
+      return {ok:false,kind:'unreserved',message:'Could not reserve this version. Another post may be in progress. Check Jira comments before retrying in two minutes.'};
+    }
+  }
   const commentId = await client.addComment(key, doc);
   if(!commentId)return {ok:false,message:'No receipt from Jira. Check the issue comments before posting again.'};
   const receipt={ok:true,commentId};

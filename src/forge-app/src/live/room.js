@@ -135,7 +135,10 @@ export function makeRoom(invoke, render, interrupt, now=Date.now) {
     set({posting:true,checked:null,error:''});
     try {
       const result = await invoke('postRelay',{plan:state.selected.text,revision:expected.revision});
-      if (!result?.ok || !result.commentId) throw new Error();
+      if (!result?.ok || !result.commentId) {
+        if(result?.message){set({error:result.message});return;}
+        throw new Error();
+      }
       set({receipt:result.commentId,selected:null,notice:result.indexed===false?
         'Comment posted. Handoff tracking unavailable. Check Jira before taking action.':
         'Proposal recorded. The owner has not confirmed acceptance.'});

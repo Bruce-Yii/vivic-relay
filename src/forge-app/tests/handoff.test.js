@@ -12,7 +12,7 @@ async function setup({fail=false,author='host',accountType='atlassian'}={}){
     get:async key=>db.get(key),
     set:async(key,value,options)=>{
       assert.equal(options.keyPolicy,'FAIL_IF_EXISTS');
-      if(fail||db.has(key))throw Error('not stored');
+      if((fail&&key.startsWith('relay-proposal-'))||db.has(key))throw Error('not stored');
       db.set(key,value);
     }
   };
@@ -63,7 +63,8 @@ test('only the actual Jira assignee can accept, two submissions have one durable
   assert.ok(a.acceptedAt);
   assert.equal(a.acceptedAt,b.acceptedAt);
   assert.equal((await f.invoke('host')).acceptedAt,a.acceptedAt);
-  assert.equal(f.db.size,2);
+  assert.equal(f.db.size,3);
+  assert.equal([...f.db.keys()].filter(k=>k.startsWith('relay-post-')).length,1);
   assert.equal(f.writes,1);
   assert.doesNotMatch(JSON.stringify([...f.db]),/Android|Sam|PROJ-88/);
 });
@@ -224,4 +225,38 @@ test('missing handoff, denied Jira access and malformed keys never produce a ver
   await assert.rejects(relayBrief(f.client,f.store,f.issue.key),/denied/);
   assert.equal((await relayBrief(f.client,f.store,'')).kind,'usage');
   assert.equal((await f.invoke(null,'fake')).ok,false);
+});
+
+test('only one window can post a reviewed revision, including when the Jira reply is lost',async()=>{
+  for(const lost of [false,true]){
+    const issue=badIssue(),db=new Map(),plan='Android 5% only';
+    let writes=0;
+    const store={set:async(key,value,opts)=>{
+      assert.equal(opts.keyPolicy,'FAIL_IF_EXISTS');
+      if(db.has(key))throw Error('already claimed');
+      db.set(key,{value,ttl:opts.ttl});
+    }};
+    const client={getIssueRaw:async()=>structuredClone(issue),addComment:async()=>{
+      writes++;
+      if(lost)throw Error('timeout after Jira wrote the comment');
+      return '701';
+    }};
+    const {revision}=await relayReview(client,issue.key,{plan});
+    const post=()=>relayReview(client,issue.key,{plan,revision},true,store);
+    const attempts=await Promise.allSettled([post(),post()]);
+    assert.equal(writes,1);
+    assert.equal(attempts.filter(a=>a.value?.ok).length,lost?0:1);
+    assert.equal((await post()).ok,false);
+    assert.equal(writes,1);
+    assert.equal(db.size,1);
+    assert.deepEqual([...db.values()][0].ttl,{unit:'MINUTES',value:2});
+    assert.doesNotMatch(JSON.stringify([...db]),/Android|PROJ-/);
+    issue.fields.updated='2026-12-20T00:00:00Z';
+    assert.equal((await post()).ok,false);
+    assert.equal(db.size,1);
+    const next=await relayReview(client,issue.key,{plan});
+    const failed=await relayReview(client,issue.key,{plan,revision:next.revision},true,{set:async()=>{throw Error('offline');}});
+    assert.equal(failed.ok,false);
+    assert.equal(writes,1);
+  }
 });

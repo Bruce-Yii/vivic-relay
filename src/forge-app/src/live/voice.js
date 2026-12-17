@@ -1,3 +1,4 @@
+import summaries from './summaries.json' with {type:'json'};
 import {duringPlayback} from './dialogue.js';
 export function speechBlocked(doc) {
   const policy=doc.permissionsPolicy ?? doc.featurePolicy;
@@ -120,6 +121,7 @@ export function localVoice(host, { onFinal, onPartial, onStatus, onUnfinished, o
     stopAudio();
     const synth = host.speechSynthesis;
     const voice = synth?.getVoices().find(v => v.localService && v.lang.split('-')[0] === lang.split('-')[0]);
+    if(!Object.hasOwn(summaries,summary))summary=null;
     const native=voice && host.SpeechSynthesisUtterance;
     if(!native && !(summary && host.Audio))return false;
     speaking = text;
@@ -129,6 +131,10 @@ export function localVoice(host, { onFinal, onPartial, onStatus, onUnfinished, o
     function fallback(){
       if(id!==speechId || clip)return;
       if(started || !summary || !host.Audio){finish('failed');return;}
+      // The fallback clip omits the private issue details in the native answer.
+      // Match recognition against what the speaker is actually playing.
+      speaking=summaries[summary];
+      boundary=0;
       const audio=clip=new host.Audio('./audio/'+summary+'.mp3');
       audio.onplaying=()=>{if(id===speechId){started=true;onPlayback?.('summary');}};
       audio.onended=()=>finish(started?'finished':'failed');

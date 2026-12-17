@@ -192,3 +192,31 @@ test('a merged acknowledgment and correction retires the old plan without rewrit
     assert.equal(duringPlayback(text,'The current release is blocked by APP-3.',false),'stop');
   }
 });
+
+test('fallback playback filters the actual summary and its tail, while a correction still interrupts',async()=>{
+  let engine,clip;
+  const finals=[];
+  class Recognition{
+    processLocally=false;
+    static async available(){return 'available';}
+    start(){engine=this;this.onstart();}
+  }
+  const v=localVoice({SpeechRecognition:Recognition,Audio:class{
+    constructor(){clip=this;}
+    async play(){this.onplaying();}
+    pause(){this.paused=true;}
+  }},{onStatus(){},onPartial(){},onFinal:t=>finals.push(t)});
+  await v.start('en-US');
+  const send=(index,text,isFinal)=>engine.onresult({resultIndex:index,
+    results:{length:index+1,[index]:{0:{transcript:text},isFinal}}});
+  v.read('Blocked by APP-7.','en-US','blocked');
+  send(0,'There are open blocking links.',false);
+  assert.ok(!clip.paused);
+  send(0,'There are open blocking links. Check the issue and its status on screen.',true);
+  assert.deepEqual(finals,[]);
+  send(1,'Wait, Android only',false);
+  assert.equal(clip.paused,true);
+  send(1,'Wait, Android only at 5%.',true);
+  send(2,'Check the issue and its status on screen.',true);
+  assert.deepEqual(finals,['Wait, Android only at 5%.']);
+});

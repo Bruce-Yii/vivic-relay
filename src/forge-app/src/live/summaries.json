@@ -1,0 +1,8 @@
+{
+  "app": "This issue is assigned to an application account. Assign a person and review the new version before handing off.",
+  "person": "There is an assignee. Check the name on screen. Acceptance is still unconfirmed.",
+  "vacant": "This issue is unassigned. Choose a person to take ownership.",
+  "clear": "No open blocking links visible. Release approval is still unconfirmed.",
+  "blocked": "There are open blocking links. Check the issue and its status on screen.",
+  "status": "The latest issue status is on screen."
+}
