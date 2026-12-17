@@ -15,7 +15,7 @@ export function makeRoom(invoke, render, interrupt, now=Date.now) {
     stream = meetingStream();
     seq = 0;
     interrupt();
-    set({turns:[], selected:null, checked:null, checking:false, posting:false, receipt:null, error:'', notice:'',
+    set({example:0, turns:[], selected:null, checked:null, checking:false, posting:false, receipt:null, error:'', notice:'',
       evidence:null,sourceId:null, refreshing:false, observedAt:null, sourceError:'',query:null,followUntil:0,
       handoff:null,reading:false,accepting:false});
   }
@@ -103,6 +103,16 @@ export function makeRoom(invoke, render, interrupt, now=Date.now) {
     if(state.reading)guard.invalidate();
     set({handoff:null,reading:false,turns:imported.reverse(),notice:'Imported '+imported.length+' completed turns. Select the current proposal to check it.'});
   }
+  // Reuse the live review path, including invalidation of late Jira responses.
+  // An example cannot become a writable meeting without resetting the room.
+  function tryRelease(){
+    if(state.posting || state.reading || state.handoff || state.example>=2 ||
+        (!state.example && state.turns.length) || state.turns.length>=200)return;
+    const step=state.example+1;
+    set({example:step});
+    accept(step===1?'Release both Android and iOS to 25%.':'Wait, Android only at 5%. Keep iOS on hold.');
+    return select(state.turns[0].index);
+  }
   function select(index) {
     const turn = state.turns.find(t=>t.index===index);
     if (state.posting || !turn?.invalidates || turn.replacedBy || turn.text.length>400) return;
@@ -139,7 +149,7 @@ export function makeRoom(invoke, render, interrupt, now=Date.now) {
       handoff:null,error:'',notice:'Listening stopped mid-turn. Restate the missing words and recheck before confirming.'});
   }
   async function post(expected) {
-    if (!expected || state.checked!==expected || state.posting || state.refreshing) return;
+    if (state.example || !expected || state.checked!==expected || state.posting || state.refreshing) return;
     set({posting:true,checked:null,error:''});
     try {
       const result = await invoke('postRelay',{plan:state.selected.text,revision:expected.revision});
@@ -158,7 +168,7 @@ export function makeRoom(invoke, render, interrupt, now=Date.now) {
   }
   reset();
   function checkHandoff(expected=null){
-    if(state.posting || state.reading || state.refreshing || state.checking || state.selected)return;
+    if(state.example || state.posting || state.reading || state.refreshing || state.checking || state.selected)return;
     const writing=expected!==null;
     if(writing && (!expected.canAccept || expected!==state.handoff))return;
     interrupt();
@@ -173,5 +183,5 @@ export function makeRoom(invoke, render, interrupt, now=Date.now) {
           result?.kind==='recheck'?result.message:'No current handoff verified. Check the latest Jira comment and permissions.'});
     });
   }
-  return { accept,select,post,reset,refresh,importEvents,checkHandoff,unfinished,deskRevision };
+  return { accept,select,post,reset,tryRelease,refresh,importEvents,checkHandoff,unfinished,deskRevision };
 }

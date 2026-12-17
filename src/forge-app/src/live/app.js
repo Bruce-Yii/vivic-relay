@@ -18,7 +18,7 @@ export async function mount({invoke, context}) {
     el.onclick=handler;
     return el;
   }
-  let audio='off', state, key, isDemo=false, fileVersion=0;
+  let audio='off', state, key, paired=false, isDemo=false, fileVersion=0;
   if(speechBlocked(document)){
     for(const id of ['listen','lang','status'])$(id).hidden=true;
     $('privacy').textContent='This page blocks on-device listening. Connect Vivic Live, import a meeting or type below. No audio is sent to a cloud service.';
@@ -37,8 +37,25 @@ export async function mount({invoke, context}) {
     onUnfinished(){room.unfinished();},
     onPartial(text){$('partial').textContent=text;},
   });
+  function showTrial(s){
+    const step=s.example;
+    $('entry').hidden=!key || !!step;
+    $('startup').hidden=!!key;
+    $('reset').hidden=!key;
+    $('reset').textContent=step?'Exit example':'Clear session';
+    $('trial').hidden=!key || (!step && (s.turns.length>0 || !!s.handoff || s.reading ||
+      s.posting || paired || !!$('draft').value.trim() || !['off','pack'].includes(audio)));
+    $('trialTitle').textContent=['Try a release decision','1 of 2 · Initial plan','2 of 2 · Revised plan'][step];
+    $('trialText').textContent=[
+      'Check two sample turns against '+(isDemo?'simulated data':'this Jira issue')+'. No microphone or comments.',
+      'Both platforms at 25%. Change the plan, even while the first check is running.',
+      'Only Android at 5%. The earlier plan is retired. Check the visible blockers before deciding.'
+    ][step];
+    $('trialAction').textContent=['Try read-only example','Interrupt with a correction','Start a new meeting'][step];
+  }
   function render(s){
     state=s;
+    showTrial(s);
     const active=audio==='listening' || audio==='checking';
     $('install').hidden=audio!=='pack';
     $('install').disabled=s.posting;
@@ -137,8 +154,18 @@ export async function mount({invoke, context}) {
       node(review,'p','A new statement withdraws the previous preview. Nothing is posted automatically.','muted');
       return;
     }
-    node(review,'h3','Turn '+s.selected.index);
-    node(review,'p',s.selected.text);
+    const prior=s.turns.find(t=>t.replacedBy===s.selected.index);
+    if(prior){
+      node(review,'h3','What changed');
+      const changes=node(review,'div','','changes');
+      node(changes,'small','Superseded · Turn '+prior.index);
+      node(changes,'p',prior.text,'prior');
+      node(changes,'small','Current · Turn '+s.selected.index);
+      node(changes,'p',s.selected.text,'current');
+    }else{
+      node(review,'h3','Turn '+s.selected.index);
+      node(review,'p',s.selected.text);
+    }
     if(s.checking)node(review,'p','Checking Jira… You can keep talking.','muted');
     if(!s.checked)return;
     const snapshot=s.checked;
@@ -153,6 +180,10 @@ export async function mount({invoke, context}) {
     node(review,'h3','Comment preview');
     const box=node(review,'div','','box');
     for(const line of r.lines)node(box,'p',line);
+    if(s.example){
+      node(review,'p','Read-only example · No comment will be posted.','muted');
+      return;
+    }
     const drafting=!!$('draft').value.trim();
     node(review,'p',active?'Stop listening and review the proposal before posting.':drafting?'Add or clear your unfinished turn before posting.':'Everyone who can read this issue can see the comment.','muted');
     const controls=node(review,'div','','row');
@@ -163,6 +194,8 @@ export async function mount({invoke, context}) {
   const room=makeRoom((name,data)=>invoke(name,{...data,issueKey:key}),render,voice.stopAudio);
   const link=liveLink({invoke,room,voice,view:()=>state,
     show(message,active){
+      paired=active;
+      showTrial(state);
       $('pairCode').hidden=active;
       $('pair').textContent=active?'Disconnect':'Connect live';
       $('linkStatus').textContent=message;
@@ -195,7 +228,7 @@ export async function mount({invoke, context}) {
     voice.stopAudio();
     if($('autoRead').checked)window.speechSynthesis?.getVoices();
   };
-  $('draft').oninput=()=>{if(state.handoff||state.checked)render(state);};
+  $('draft').oninput=()=>{if(state.handoff||state.checked)render(state);else showTrial(state);};
   $('listen').onclick=()=>['off','pack'].includes(audio)?voice.start($('lang').value):voice.stop();
   $('install').onclick=()=>voice.install($('lang').value);
   $('lang').onchange=()=>voice.stop();
@@ -220,6 +253,13 @@ export async function mount({invoke, context}) {
     }catch(e){if(version===fileVersion)$('fileError').textContent=e.message;}
   };
   $('reset').onclick=()=>{clearRoom();refresh();};
+  $('trialAction').onclick=()=>{
+    if(!key || $('trial').hidden)return;
+    if(state.example===2){clearRoom();refresh();$('draft').focus();return;}
+    fileVersion++;
+    room.tryRelease();
+    if(state.example===2 && innerWidth<741)$('right').scrollIntoView({block:'start'});
+  };
   for(const [id,question] of [['blockers','Relay, what is blocking us?'],['owner','Relay, who owns it?']]){
     $(id).onclick=()=>{if(key && !state.posting)room.accept(question);};
   }
@@ -245,6 +285,7 @@ export async function mount({invoke, context}) {
     if(document.hidden){$('deskRead').checked=$('autoRead').checked=false;voice.stop('Jira playback paused. A paired local microphone stays active until you end the session.');}
     else {touch();refresh();}
   });
+  $('retry').onclick=()=>window.location.reload();
   try {
     const ctx=await context();
     key=ctx.extension?.issue?.key;
@@ -253,11 +294,16 @@ export async function mount({invoke, context}) {
     if(!key && ctx.extension?.project?.key){
       const project=ctx.extension.project.key;
       $('key').textContent=project+' · Loading work items…';
+      $('startupTitle').textContent='Loading work items…';
       const result=await invoke('meetingChoices',{});
       if(!result?.ok)throw Error();
-      $('chooser').hidden=false;
+      $('chooser').hidden=!result.issues.length;
+      $('startupTitle').textContent=result.issues.length?'Choose a work item to begin':'No visible open work items';
+      $('startupHelp').textContent=result.issues.length?
+        'Try a read-only example or start your own meeting. Switching work items clears the current session.':
+        'Open VIVIC Relay meeting from the actions menu of a Jira issue you can read.';
+      $('retry').hidden=!!result.issues.length;
       $('key').textContent=project;
-      if(!result.issues.length)$('message').textContent='No visible open issues. Open a specific issue to review it.';
       for (const item of result.issues) {
         node($('issues'),'option',item.key+' · '+item.summary).value=item.key;
       }
@@ -276,6 +322,8 @@ export async function mount({invoke, context}) {
     refresh();
   } catch {
     $('key').textContent='Jira unavailable';
-    $('message').textContent='Open this action from a Jira issue to check a proposal.';
+    $('startupTitle').textContent='Could not load Jira';
+    $('startupHelp').textContent='Retry or open VIVIC Relay meeting from an issue you can read.';
+    $('retry').hidden=false;
   }
 }

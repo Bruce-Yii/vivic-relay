@@ -20,7 +20,7 @@ node src/forge-app/scripts/build-meeting.mjs --demo
 python -m http.server 8080 --bind 127.0.0.1 --directory outputs/relay-room
 ```
 
-Open [the local room](http://127.0.0.1:8080/). Add the first line above, check it, then add the interruption. Check that the old preview disappears. The local room uses simulated data. It cannot prove Jira writes, identity or permissions. No microphone is required.
+Open [the local room](http://127.0.0.1:8080/). Choose **Try read-only example**, then **Interrupt with a correction**. Compare the two plans under **What changed**. The preview should keep only the Android 5% proposal. The local room uses simulated data. It cannot prove Jira writes, identity or permissions. No microphone is required.
 
 ## Test on a development site
 

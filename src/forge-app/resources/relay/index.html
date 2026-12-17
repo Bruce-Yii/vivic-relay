@@ -7,9 +7,20 @@
 <header><svg width="28" height="28" viewBox="0 0 30 29" aria-hidden="true"><path d="M3 12v5m6-12v19m6-15v11m6-17v23m6-14v5" stroke="#62e3c0" stroke-width="3.4" stroke-linecap="round"/></svg><strong>VIVIC Relay</strong><span id="key">Connecting to Jira…</span><button id="reset">Clear session</button></header>
 <main>
 <section>
+<div id="startup" role="status" class="box">
+<strong id="startupTitle">Connecting to Jira…</strong>
+<p id="startupHelp">Your meeting starts after the work item is confirmed.</p>
+<button id="retry" hidden>Retry connection</button>
+</div>
 <div id="chooser" hidden><label for="issues">Meeting issue · up to 50 recent open items</label>
 <select id="issues"><option value="">Choose a work item…</option></select></div>
 <div class="row"><h1>Meeting notes</h1><span class="muted" id="count">0 turns</span></div>
+<div id="trial" hidden>
+  <strong id="trialTitle"></strong>
+  <p id="trialText"></p>
+  <button id="trialAction" class="primary"></button>
+</div>
+<div id="entry" hidden>
 <details id="pairing" hidden><summary>Connect Vivic Live</summary>
 <p class="muted">Pair with the local meeting desk for up to 10 minutes. Only commands arrive here. End the session on the desk to stop its microphone immediately.</p>
 <div class="row"><input id="pairCode" type="password" aria-label="Vivic pairing code" autocomplete="off" placeholder="Sender code" maxlength="32"><button id="pair">Connect live</button></div>
@@ -32,6 +43,7 @@
 <form><label for="draft">Add a turn</label>
 <textarea id="draft" rows="2" maxlength="400" placeholder="Android only, 5% rollout. Sam to monitor."></textarea>
 <div class="row"><small>Only a selected turn goes to the Jira check.</small><button id="add" type="submit">Add turn</button></div></form>
+</div>
 <div id="transcript"></div>
 </section>
 <section id="right"><div class="row"><h2>Decision review</h2><span id="phase">Waiting</span></div>

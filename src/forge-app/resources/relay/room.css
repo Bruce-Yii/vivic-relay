@@ -11,3 +11,8 @@ button,select,textarea{font:inherit;font-size:14px;border-radius:6px;padding:8px
 #reply .row{margin-top:12px}#reply p{font-weight:600}
 #importer{margin-top:10px;color:#00665b;font-size:14px}summary{cursor:pointer}#events{max-width:100%;margin-top:10px}#fileError{color:#a22c16}
 .shortcuts{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}.shortcuts button{font-size:13px;color:#00665b;padding:5px 8px}
+#trial{margin:16px 0;padding:15px;border:1px solid #aed8ce;background:#edf8f4;border-radius:8px}
+#trial strong{color:#095c52}#trial p{margin:5px 0 12px;font-size:14px}
+.changes{margin:10px 0 16px;border-left:3px solid #148477;padding-left:14px}
+.changes p{margin:3px 0 10px}.changes .prior{color:#596b83;text-decoration:line-through}
+.changes .current{font-weight:600;color:#075d54}

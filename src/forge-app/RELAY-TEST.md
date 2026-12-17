@@ -1,6 +1,15 @@
-# Meeting handoff · Development test guide
+# VIVIC Relay · Jira meeting walkthrough
 
-This feature is in the Forge development build. The production installation link still delivers the previous product. Use a test issue you can read and comment on. No microphone or external API key is needed for this text workflow.
+## Try a release decision without a microphone
+
+Use the staging build or a build that includes **Try read-only example**. The existing production link still delivers the earlier Context Card version. No audio setup, external API key or test comment is required.
+
+1. In a Jira project open **VIVIC Relay** and choose a work item. Alternatively open **VIVIC Relay meeting** from the issue actions menu. Check the issue key before continuing.
+2. Select **Try read-only example**. The two example statements are scripted. Jira supplies the visible issue status, assignment and blockers. The first proposal covers Android and iOS at 25%.
+3. Select **Interrupt with a correction**. You can click while Jira is still checking. Under **What changed**, the superseded plan should be crossed out. The current proposal covers Android at 5% and holds iOS. Only that proposal should be in the comment preview. Posting is disabled throughout the example.
+4. Ask **What’s blocking us?** or **Who owns it?**. Compare the answers with your work item. No visible blocker does not establish release approval. **Exit example** clears the sample turns. If a meeting is already in progress, finish it before starting an example.
+
+For a real proposal, enter your own text in a new meeting. Post only on an authorized test issue. A successful post is a Jira comment, not a deployment. If confirmation fails, inspect Jira comments before any retry. A two-minute reservation helps prevent duplicate submissions of the same version.
 
 ## Meeting desk with browser echo cancellation
 

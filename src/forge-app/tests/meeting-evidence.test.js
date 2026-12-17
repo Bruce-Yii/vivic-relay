@@ -105,3 +105,51 @@ test('two corrections during a refresh retire both earlier plans without leaking
   await f.room.select(4);
   assert.equal(f.state.checked.review.plan,'更正，今天不发布');
 });
+
+test('release example uses real reviews but cannot publish, accept or reuse an example after reset',async()=>{
+  const f=setup();
+  await f.room.tryRelease();
+  assert.equal(f.state.example,1);
+  const first=f.state.checked;
+  assert.match(first.review.plan,/25%/);
+  await f.room.post(first);
+  await f.room.tryRelease();
+  const second=f.state.checked;
+  assert.equal(f.state.example,2);
+  assert.equal(f.state.turns[1].replacedBy,2);
+  assert.equal(second.review.pending[0].key,'PROJ-88');
+  assert.match(second.review.plan,/5%/);
+  assert.doesNotMatch(second.review.lines.join(' '),/25%/);
+  await f.room.post(second);
+  await f.room.checkHandoff({canAccept:true});
+  await f.room.select(1);
+  assert.equal(f.state.checked,second);
+  f.room.reset();
+  await f.room.post(second);
+  assert.equal(f.state.example,0);
+  assert.equal(f.state.turns.length,0);
+  assert.deepEqual(f.calls.map(c=>c[0]),['reviewRelay','reviewRelay']);
+});
+
+test('interrupting the example during a Jira lookup leaves only the corrected result',async()=>{
+  const jobs=[];
+  let state;
+  const room=makeRoom((op,{plan})=>{
+    const gate=Promise.withResolvers();
+    jobs.push(()=>gate.resolve({ok:true,review:{plan},revision:plan}));
+    return gate.promise;
+  },s=>state=s,()=>{});
+  const first=room.tryRelease();
+  const second=room.tryRelease();
+  jobs[1]();
+  await second;
+  jobs[0]();
+  await first;
+  assert.match(state.checked.review.plan,/Android only/);
+  room.reset();
+  room.accept('Keep my actual meeting.');
+  await room.tryRelease();
+  assert.equal(state.example,0);
+  assert.equal(state.turns.length,1);
+  assert.equal(jobs.length,2);
+});
