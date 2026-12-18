@@ -56,6 +56,13 @@ globalThis.mockDesk={input:frames(),end(){},notify(m){
   if(m.cancel)record('cancel');
   if(m.clip)record('clip');
   if(m.paused)record('pause');
+  // Distinguish a missing transcript from a rejected or late release.
+  // Record only timing metadata, never the recognized text.
+  if(m.resume||m.softResume){
+    const kind=m.softResume?'soft':'final';
+    record(kind+'-resume-request');
+    if(Number.isFinite(m.throughMs))record(kind+'-through-'+m.throughMs);
+  }
   desk.receive(m);
 }};
 globalThis.mockLink={send(cmd,reply){

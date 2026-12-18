@@ -10,7 +10,6 @@ import sys
 import tarfile
 import zipfile
 import numpy as np
-import soundfile as sf
 
 WORK = Path(__file__).resolve().parents[1] / 'work'
 ARCHIVE = WORK / 'speech_commands_test_set_v0.02.tar.gz'
@@ -23,6 +22,7 @@ def identify(path):
 
 
 def load(raw):
+    import soundfile as sf
     x, sr = sf.read(io.BytesIO(raw), dtype='int16')
     assert sr == 16000 and x.ndim == 1
     return x, hashlib.sha256(x.tobytes()).digest()
@@ -31,7 +31,18 @@ def load(raw):
 COMPETING = ('left', 'no', 'up', 'right', 'down', 'go')
 
 
-def cases(*, negatives=False):
+def equal_rms_pair(x, y):
+    """Match RMS over one second from each onset, including trailing silence."""
+    if not all(0 < len(z) <= 16000 and np.all(np.isfinite(z)) and np.any(z)
+               for z in (x, y)):
+        raise ValueError('Expected two non-silent words up to one second each')
+    a, b = (z / np.linalg.norm(z) for z in (x, y))
+    # Same gain on both channels. Even coincident peaks cannot clip.
+    gain = .98 / (np.max(abs(a)) + np.max(abs(b)))
+    return a * gain, b * gain
+
+
+def cases(*, negatives=False, equal_rms=False):
     with ARCHIVE.open('rb') as source:
         if hashlib.file_digest(source, 'sha256').hexdigest() != SHA:
             raise ValueError('Unexpected Speech Commands test archive')
@@ -79,6 +90,8 @@ def cases(*, negatives=False):
         targets = [next(take(label, 'yes', 1)) for label in COMPETING]
     mixed, controls = [], []
     for i, (x, y) in enumerate(zip(targets, answers, strict=True)):
+        if equal_rms:
+            x, y = equal_rms_pair(x, y)
         a = np.zeros(48000)
         t = 6400 - (i%5+1)*800
         a[t:t+len(y)] = y
@@ -145,5 +158,11 @@ if __name__ == '__main__':
         if sys.argv[1:] != ['--negatives']:
             raise SystemExit('Use --negatives alone for offline negative controls')
         raise SystemExit(int(check_negatives()))
+    rms = '--equal-rms' in sys.argv
+    if rms:
+        sys.argv.remove('--equal-rms')
+        if sys.argv[1:] not in ([], ['--desk-stream']):
+            raise SystemExit('Use --equal-rms alone or with --desk-stream')
+        print('Equal one-second RMS, shared gain, no peak clipping', flush=True)
     runpy.run_path(str(Path(__file__).with_name('check-overlap-stream.py')),
-                   init_globals={'holdout': cases()})
+                   init_globals={'holdout': cases(equal_rms=rms)})

@@ -142,7 +142,7 @@ try{
       if(ack && desktop && pendingReply && !interrupted && !paused && !fastStop &&
          Number(ack[2])>questionAt && sent/32>=Number(ack[1]) && sent/32-Number(ack[1])<=120 &&
          elapsed()<replyUntil){
-        desk.notify({softResume:true});
+        desk.notify({softResume:true,throughMs:Number(ack[1])});
         if(timing)console.error('Provisional acknowledgment',ack[1],sent/32);
       }
       const match=/^overlap-stop (\d+) (\d+)$/.exec(line);
@@ -184,7 +184,7 @@ try{
       finalSeen=true;
       assert.notEqual(e.data.source,'text');
       if(elapsed()<replyUntil && likelyReply(e.data.text,state.query?.topic)){
-        desk?.notify({partial:'Playback echo ignored',resume:true});
+        desk?.notify({partial:'Playback echo ignored',resume:true,throughMs:finalEnd});
         return;
       }
       if(desktop && events.length>=200){desk.end('200 turns reached. Reconnect for a new meeting.');return;}
@@ -200,7 +200,7 @@ try{
             return;
           }
           paused=intent==='pause_output';
-          desk.notify({paused,text:e.data.text,label:paused?'Playback paused':'Resume requested'});
+          desk.notify({paused,throughMs:finalEnd,text:e.data.text,label:paused?'Playback paused':'Resume requested'});
           return;
         }
       }
@@ -220,12 +220,12 @@ try{
         e={...e,data:{...e.data,playback:'stop'}};
       }
       if(desktop){
-        if(row.kind==='ack'&&!fastStop&&!audioStop)desk.notify({resume:true});
+        if(row.kind==='ack'&&!fastStop&&!audioStop)desk.notify({resume:true,throughMs:finalEnd});
         else{
           paused=false;
           if(state.query?.index!==state.turns[0]?.index)generation++;
-          if(!fastStop&&!interrupted)desk.notify({cancel:true});
-          else desk.notify({turnEnded:true});
+          if(!fastStop&&!interrupted)desk.notify({cancel:true,throughMs:finalEnd});
+          else desk.notify({turnEnded:true,throughMs:finalEnd});
         }
       }
       if(row.kind==='control' && !fastStop)sender?.send('stop');

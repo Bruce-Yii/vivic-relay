@@ -181,3 +181,15 @@ test('addComment failure throws rather than pretending it posted', async () => {
     JiraError,
   );
 });
+test('issue comment preflight distinguishes explicit denial from unavailable evidence', async () => {
+  for (const flag of [true,false,undefined,'false']) {
+    const {client,calls} = recordingClient(() => response({body:{
+      permissions:{ADD_COMMENTS:{havePermission:flag}}
+    }}));
+    assert.equal(await client.commentPermission('APP-8'), typeof flag==='boolean'?flag:null);
+    assert.equal(calls[0].url, '/rest/api/3/mypermissions?issueKey=APP-8&permissions=ADD_COMMENTS');
+  }
+  for (const failure of [()=>response({status:403}),()=>{throw new Error('offline');}]) {
+    assert.equal(await recordingClient(failure).client.commentPermission('APP-8'), null);
+  }
+});

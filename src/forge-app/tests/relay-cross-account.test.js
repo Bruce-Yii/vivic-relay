@@ -374,3 +374,23 @@ test('an obsolete withdrawal cannot target a replacement, edited comment or inac
   assert.equal((await withdraw(w,'host',token)).ok,false);
   assert.equal((await w.read('qa')).canAccept,true);
 });
+test('known denial leaves the revision immediately available to an authorized host', async () => {
+  const w = world();
+  const reader = w.clientFor('observer');
+  let checks = 0;
+  reader.commentPermission = async key => {
+    assert.equal(key, w.issue.key);
+    checks++;
+    return false;
+  };
+  const preview = await relayReview(reader, w.issue.key, {plan:PLAN});
+  assert.equal(checks, 0);
+  const denied = await relayReview(reader, w.issue.key, {plan:PLAN,revision:preview.revision}, true, w.store);
+  assert.equal(checks, 1);
+  assert.equal(denied.kind, 'forbidden');
+  assert.doesNotMatch(denied.message, /minute|expire/);
+  assert.equal(w.posts, 0);
+  assert.equal(w.db.size, 0);
+  assert.equal((await w.propose('host')).ok, true);
+  assert.equal(w.posts, 1);
+});

@@ -44,6 +44,9 @@ export async function relayReview(client, key, input, publish = false, store = n
   if (!key || !plan || plan.length > 400) {
     return {ok:false,message:'Open an issue and enter a proposal of up to 400 characters.'};
   }
+  // Don't take the shared two-minute claim for a known read-only viewer.
+  // Read the issue last so an intervening edit still invalidates the preview.
+  const allowed = publish && store ? await client.commentPermission?.(key) : null;
   const source = await readSource(client,key);
   if (!source) {
     return {ok:false,message:'Jira could not verify the issue version or its links. Refresh and retry.'};
@@ -54,6 +57,9 @@ export async function relayReview(client, key, input, publish = false, store = n
   if (!publish) return {ok:true,review,revision,sourceId};
   if (revision !== input.revision) {
     return {ok:false,message:'The issue or plan changed. Review the latest evidence before posting.'};
+  }
+  if (allowed === false) {
+    return {ok:false,kind:'forbidden',message:'You need Add Comments permission on this issue. An authorized teammate can review and post the plan now.'};
   }
   const doc = {type:'doc',version:1,content:review.lines.map(line=>paragraph(text(line)))};
   // The UI lock is per window. Claim this exact revision across resolvers

@@ -2,6 +2,7 @@ const $=id=>document.getElementById(id);
 const ws=new WebSocket('ws://'+location.host+'/'+document.querySelector('meta[name=desk]').content);
 const bars=Array.from({length:48},()=>$('meter').appendChild(document.createElement('i')));
 let ctx,stream,node,closed=false,ready=false,busy=false,muted=false,frames=0,turns=0,lastBeat=Date.now();
+let lastForegroundMs=0;
 let reply,hot=0,strong=0,quiet=0,near=false,paused=false;
 const clips=new Map();
 function report(phase){
@@ -241,6 +242,9 @@ function detect(data){
   if(!echo && (power/pcm.length>2200**2 ||
     (power/pcm.length>950**2 && edge>power*.55)))strong++;
   if(quiet>=4)strong=0;
+  // The recognizer and desk count the same 20 ms input frames. Remember
+  // new foreground speech even if the source is already temporarily held.
+  if(loud && !echo && hot>=2 && strong>=2)lastForegroundMs=frames*20;
   if(!near && (hot>=5 || (hot>=2 && reply?.fricatives>=2)) && strong>=2){
     near=true;
     pauseReply();
@@ -276,18 +280,27 @@ ws.onclose=()=>stop('Local sender disconnected.');
 ws.onmessage=({data})=>{
   const event=JSON.parse(data);
   if(event.ended){stop(event.ended);return;}
-  // A partial may cancel the source before the speaker finishes the question.
-  // Release that turn's gate without cancelling a second time.
-  if(event.cancel||event.turnEnded){paused=near=false;hot=strong=quiet=0;}
+  const current=!near || (Number.isFinite(event.throughMs) &&
+    event.throughMs>=lastForegroundMs && event.throughMs<=frames*20);
+  // Cancel the old answer even if a later speaker has already taken the
+  // floor. Only a final covering that speech may release the next answer.
+  if(event.cancel||event.turnEnded){
+    paused=false;
+    if(current){near=false;hot=strong=quiet=0;}
+  }
   if(event.cancel)cancelReply();
   if(typeof event.paused==='boolean'){
-    paused=event.paused;near=false;hot=strong=0;
-    if(paused)pauseReply();else playReply();
+    paused=event.paused;
+    if(paused)pauseReply();
+    if(current){
+      near=false;hot=strong=0;
+      if(!paused)playReply();
+    }
   }
-  if(event.resume){near=false;hot=strong=0;playReply();}
+  if(event.resume && current){near=false;hot=strong=0;playReply();}
   // A provisional acknowledgment can only release a speculative pause.
   // Keep explicit Pause, a newer foreground voice and a cancelled source intact.
-  if(event.softResume && near && quiet>=6 && !paused && reply && !reply.source){
+  if(event.softResume && current && near && quiet>=6 && !paused && reply && !reply.source){
     near=false;hot=strong=0;playReply();
   }
   if(event.clip)void summary(event.clip);

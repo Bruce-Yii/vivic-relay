@@ -140,6 +140,19 @@ class SlowHitTest(unittest.TestCase):
         self.assertFalse(passes_replay(stats))
 
 
+class MatchedLevelTest(unittest.TestCase):
+    def test_equal_rms_for_different_word_lengths_without_clipping(self):
+        import runpy
+        import numpy as np
+        match = runpy.run_path(str(SOURCE.with_name('check-new-speakers.py')))['equal_rms_pair']
+        a, b = match(np.array([1., -1.]), np.full(16000, .02))
+        self.assertAlmostEqual(np.mean(np.pad(a, (0,15998))**2), np.mean(b**2), places=12)
+        self.assertLess(np.max(abs(a)) + np.max(abs(b)), 1.)
+        for bad in (np.zeros(1), np.ones(16001), np.array([np.nan])):
+            with self.assertRaises(ValueError):
+                match(a, bad)
+
+
 class OriginalOutputTest(unittest.TestCase):
     def test_original_prints_are_preserved(self):
         text = SOURCE.read_text(encoding='utf-8')

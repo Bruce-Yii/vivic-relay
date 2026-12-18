@@ -153,6 +153,20 @@ export function createJiraClient(deps) {
     });
   }
 
+  // Advisory only. The asUser POST still enforces current Jira permissions.
+  async function commentPermission(issueKey) {
+    try {
+      const response = await requestJira(
+        route`/rest/api/3/mypermissions?issueKey=${issueKey}&permissions=ADD_COMMENTS`,
+        { headers: { Accept: 'application/json' } });
+      if (!response.ok) return null;
+      const allowed = (await response.json())?.permissions?.ADD_COMMENTS?.havePermission;
+      return typeof allowed === 'boolean' ? allowed : null;
+    } catch {
+      return null;
+    }
+  }
+
   /** Post an ADF comment. Returns the created comment id. */
   async function addComment(issueKey, adfDocument) {
     const response = await requestJira(route`/rest/api/3/issue/${issueKey}/comment`, {
@@ -175,7 +189,7 @@ export function createJiraClient(deps) {
     return body.comments[0] ?? null;
   }
 
-  return { getIssue, getIssueRaw, getComments, searchOpenIssues, addComment, latestComment };
+  return { getIssue, getIssueRaw, getComments, searchOpenIssues, commentPermission, addComment, latestComment };
 }
 
 /** The fields list, exported so tests can assert request shapes. */

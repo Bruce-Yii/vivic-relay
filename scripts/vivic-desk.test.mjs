@@ -71,9 +71,9 @@ test('desk pauses before ASR, resumes an ack, and never restarts a cancelled ans
   assert.deepEqual(f.actions,['start']);
   f.frame();
   assert.deepEqual(f.actions,['start','stop']);
-  f.receive({resume:true});
+  f.receive({resume:true,throughMs:100});
   f.receive({cancel:true});
-  f.receive({resume:true});
+  f.receive({resume:true,throughMs:100});
   assert.deepEqual(f.actions,['start','stop','start','stop']);
 });
 
@@ -85,7 +85,7 @@ test('speech after a partial cancellation does not hold the next answer',async()
   await flush();
   f.receive({cancel:true});
   for(let i=0;i<10;i++)f.frame();
-  f.receive({turnEnded:true});
+  f.receive({turnEnded:true,throughMs:200});
   f.receive({clip:'blocked'});
   await flush();
   assert.deepEqual(f.actions,['start','stop','start']);
@@ -102,18 +102,18 @@ test('a provisional Yes needs quiet and cannot undo Pause or Stop',async()=>{
   await flush();
   const quiet=()=>{for(let i=0;i<6;i++)f.frame(new Int16Array(320));};
   for(let i=0;i<5;i++)f.frame();
-  f.receive({softResume:true});
+  f.receive({softResume:true,throughMs:100});
   assert.deepEqual(f.actions,['start','stop']);
   quiet();
-  f.receive({softResume:true});
-  f.receive({softResume:true});
+  f.receive({softResume:true,throughMs:100});
+  f.receive({softResume:true,throughMs:100});
   assert.deepEqual(f.actions,['start','stop','start']);
   f.receive({paused:true});
   for(let i=0;i<5;i++)f.frame();
   quiet();
-  f.receive({softResume:true});
+  f.receive({softResume:true,throughMs:100});
   f.receive({cancel:true});
-  f.receive({softResume:true});
+  f.receive({softResume:true,throughMs:100});
   assert.deepEqual(f.actions,['start','stop','start','stop']);
 });
 
@@ -260,5 +260,44 @@ test('desk timing follows the inserted Yes, even with a partial-frame lead',()=>
     pcm.writeInt16LE(-2300,offset*32);
     assert.equal(deskOnsetMs(pcm,true),offset);
     assert.equal(deskOnsetMs(pcm,false),400);
+  }
+});
+
+test('a late Yes or echo cannot reopen playback over a new speaker',async()=>{
+  for(const signal of [{resume:true},{softResume:true},{paused:false}]){
+    const f=setup();
+    f.ui('consent').checked=true;
+    await f.ui('start').onclick();
+    f.receive({clip:'app'});
+    await flush();
+    const speak=()=>{for(let i=0;i<6;i++)f.frame();};
+    const quiet=()=>{for(let i=0;i<7;i++)f.frame(new Int16Array(320));};
+    speak();
+    quiet();
+    speak();
+    f.receive({...signal,throughMs:120});
+    assert.deepEqual(f.actions,['start','stop']);
+    quiet();
+    f.receive({...signal,throughMs:120});
+    assert.deepEqual(f.actions,['start','stop']);
+    f.receive({...signal,throughMs:380});
+    assert.deepEqual(f.actions,['start','stop','start']);
+  }
+});
+
+test('a delayed question final cannot open a fresh answer over the next speaker',async()=>{
+  for(const final of [{turnEnded:true},{cancel:true}]){
+    const f=setup();
+    f.ui('consent').checked=true;
+    await f.ui('start').onclick();
+    for(let i=0;i<6;i++)f.frame();
+    for(let i=0;i<7;i++)f.frame(new Int16Array(320));
+    for(let i=0;i<6;i++)f.frame();
+    f.receive({...final,throughMs:120});
+    f.receive({clip:'blocked'});
+    await flush();
+    assert.deepEqual(f.actions,[]);
+    f.receive({resume:true,throughMs:380});
+    assert.deepEqual(f.actions,['start']);
   }
 });

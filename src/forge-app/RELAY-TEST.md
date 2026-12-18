@@ -2,14 +2,14 @@
 
 ## Try a release decision without a microphone
 
-The installation page is titled **Context Card for Jira**. Choose **Get app**. Production 2.20.0 includes **VIVIC Relay** and **Try read-only example**. No audio setup, external API key or test comment is required.
+The installation page is titled **Context Card for Jira**. Choose **Get app**. Production 2.21.0 includes **VIVIC Relay** and **Try read-only example**. No audio setup, external API key or test comment is required.
 
 1. In a Jira project open **VIVIC Relay** and choose a work item. Alternatively open **VIVIC Relay meeting** under **More actions** on an issue. On narrow screens, look under **More** in the project navigation. Check the issue key before continuing.
 2. Select **Try read-only example**. The two example statements are scripted. Jira supplies the visible issue status, assignment and blockers. The first proposal covers Android and iOS at 25%.
 3. Select **Interrupt with a correction**. You can click while Jira is still checking. Under **What changed**, the superseded plan should be crossed out. The current proposal covers Android at 5% and holds iOS. Only that proposal should be in the comment preview. Posting is disabled throughout the example.
 4. Ask **What’s blocking us?** or **Who owns it?**. Compare the answers with your work item. No visible blocker does not establish release approval. **Exit example** clears the sample turns. If a meeting is already in progress, finish it before starting an example.
 
-For a real proposal, enter your own text in a new meeting. Post only on an authorized test issue. A successful post is a Jira comment, not a deployment. If confirmation fails, inspect Jira comments before any retry. A two-minute reservation helps prevent duplicate submissions of the same version.
+For a real proposal, enter your own text in a new meeting. Post only on an authorized test issue. A successful post is a Jira comment, not a deployment. If confirmation fails, inspect Jira comments before any retry. A two-minute reservation helps prevent duplicate submissions of the same version. If Jira identifies you as read-only before the reservation, an authorized teammate can review and post immediately. If the actual write fails, check Jira first and follow the retry message.
 
 ## If Jira is slow
 
