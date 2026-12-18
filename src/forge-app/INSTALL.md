@@ -1,6 +1,6 @@
 # VIVIC Relay and Context Card for Jira — installation and test guide
 
-> **Production 2.30.0** supports direct lookup by work item key and manual meeting turns in the same window.
+> **Production 2.31.0** supports direct lookup by work item key and manual meeting turns in the same window.
 > The existing demo site has Relay installed. Independent installation on a second site remains unverified.
 
 ## Install from the competition entry
@@ -111,7 +111,7 @@ issue passes 14 days, and the comment count, which the *Urgent but undiscussed* 
 
 - **Read Jira work** — to read the issue fields it analyses.
 - **Write Jira work** — to post a card or a reviewed proposal as a comment after confirmation.
-- **App storage** — to track proposal fingerprints, acceptance times, temporary duplicate protection and short-lived voice pairing events. The meeting transcript is not stored in app storage.
+- **App storage** — to track proposal fingerprints, submission request times, acceptance times, temporary duplicate protection and short-lived voice pairing events. The meeting transcript is not stored in app storage.
 
 The Forge backend declares no external fetch destinations. For Relay builds, start
 with the [read-only example](RELAY-TEST.md) before trying any write operations.
@@ -191,7 +191,7 @@ These are the cases that break naive apps. Each one is something you can actuall
 ### What this does not test
 
 While an active meeting is visible, Relay periodically checks the issue again.
-Forge storage holds proposal fingerprints and acceptance times. The proposed
+Forge storage holds proposal fingerprints, submission request times and acceptance times. The proposed
 text is read back from the latest Jira comment.
 
 ## Step 4 — Verify the Rovo agent

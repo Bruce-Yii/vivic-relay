@@ -64,5 +64,8 @@ export async function voiceLink(store,{context,payload},now=Date.now()){
   if(payload.pulse===true)await store.set(key+'-alive',{at:now},{ttl:ttl.ttl});
   const event=await store.get(key+'-'+n);
   if(!event)return {ok:true};
+  // A revision is a safety signal. Even delayed delivery must invalidate
+  // an older plan. Never trust a sender's clock or use the later poll time.
+  if(event.command==='revise')return {ok:true,command:'revise',revisionAt:event.at};
   return {ok:true,command:now-event.at>15000?'interrupt':event.command};
 }

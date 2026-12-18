@@ -16,7 +16,7 @@ export function makeRoom(invoke, render, interrupt, now=Date.now) {
   let stream = meetingStream(), seq = 0, deskChanges = 0;
   const guard = reviewGate();
   const superseded=new Set();
-  let receiverVersion=null;
+  let receiverVersion=null,revisionAt=null;
   let state;
   function set(patch) {
     // Never retain a withdrawal-only token past the corresponding review.
@@ -29,6 +29,7 @@ export function makeRoom(invoke, render, interrupt, now=Date.now) {
     guard.invalidate();
     superseded.clear();
     receiverVersion=null;
+    revisionAt=null;
     stream = meetingStream();
     seq = 0;
     interrupt();
@@ -174,8 +175,9 @@ export function makeRoom(invoke, render, interrupt, now=Date.now) {
       }
     });
   }
-  function deskRevision(){
+  function deskRevision(at){
     deskChanges++;
+    if(Number.isSafeInteger(at) && at>0)revisionAt=Math.max(revisionAt??0,at);
     if(receiverVersion)superseded.add(receiverVersion);
     // Only a revision signal crosses the pairing. The replacement wording
     // stays on the desk until someone restates it in this room.
@@ -251,7 +253,11 @@ export function makeRoom(invoke, render, interrupt, now=Date.now) {
         if(queued)void refresh();
         return;
       }
-      if(!writing && valid && !pinned && superseded.has(result.version)){
+      // The initial read can have been in flight when the desk changed.
+      // A missing timestamp cannot prove that a receiver's plan is newer.
+      const older=revisionAt!==null && (!Number.isSafeInteger(result?.submittedAt) ||
+        result.submittedAt<=revisionAt);
+      if(!writing && valid && !pinned && !result.canWithdraw && (older || superseded.has(result.version))){
         set({handoff:null,reading:false,evidence:null,observedAt:null,sourceId:null,
           notice:'The plan changed in Vivic Live. Restate it or check for a new Jira proposal.'});
         return;

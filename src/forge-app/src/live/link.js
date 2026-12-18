@@ -18,14 +18,14 @@ export function liveLink({invoke,room,voice,view,show,speak}){
     if(pulse)a.lastPulse=Date.now();
     return invoke('voiceLink',{issueKey:a.key,code:a.code,n:a.n,op,pulse});
   }
-  async function deliver(a,command){
+  async function deliver(a,command,revisionAt){
     const n=a.n-1;
     const generation=++serial;
     const stopped=voice.stopAudio();
     const stillCurrent=()=>a===active&&generation===serial;
     if(command==='interrupt'){show(stopped?'Playback interrupted':'Listening for the next turn…',true);return;}
     if(command==='revise'){
-      room.deskRevision();
+      room.deskRevision(revisionAt);
       show('Proposal changed in Vivic Live. Restate it here to review.',true);
       return;
     }
@@ -56,7 +56,7 @@ export function liveLink({invoke,room,voice,view,show,speak}){
       if(!result?.ok)throw Error();
       if(result.command){
         a.n++;
-        void deliver(a,result.command).catch(()=>{if(active===a)disconnect('Voice command failed');});
+        void deliver(a,result.command,result.revisionAt).catch(()=>{if(active===a)disconnect('Voice command failed');});
       }
       a.timer=setTimeout(()=>poll(a),result.command?100:650);
     }catch{if(active===a)disconnect('Link ended. Pair again with a fresh code.');}

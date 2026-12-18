@@ -140,13 +140,8 @@ function matchesPlayback(pcm,reference,end,history,refine=false){
   for(let j=0;j<320;j+=8)energy+=pcm[j]*pcm[j];
   if(!energy)return false;
   for(let i=first;i<=last;i++){
-    let dot=0,power=0;
-    for(let j=0;j<320;j+=8){
-      const sample=reference[i+j];
-      power+=sample*sample;
-      dot+=sample*pcm[j];
-    }
-    if(power>0 && dot*dot>peak*power){peak=dot*dot/power;best=i;}
+    const value=pathProjection(pcm,reference,i,8);
+    if(value>peak){peak=value;best=i;}
   }
   if(peak<energy*.35)return false;
   let aligned=-1,fit=0,gain=0;
@@ -174,17 +169,14 @@ function matchesPlayback(pcm,reference,end,history,refine=false){
   }
   const origin=residualPower;
   const used=[aligned];
+  const left=Math.max(first,aligned-3200),right=Math.min(last,aligned+3200);
   for(let path=0;path<2;path++){
     let score=0,position=-1;
-    for(let i=Math.max(first,aligned-3200);i<=Math.min(last,aligned+3200);i++){
-      if(Math.abs(i-aligned)<16 || (path && Math.abs(i-used[1])<16))continue;
-      let dot=0,power=0;
-      for(let j=0;j<320;j+=4){
-        const sample=reference[i+j];
-        dot+=sample*residual[j];
-        power+=sample*sample;
-      }
-      if(power>0 && dot*dot>score*power){score=dot*dot/power;position=i;}
+    for(let i=left;i<=right;i++){
+      if((i>aligned-16 && i<aligned+16) ||
+         (path && i>used[1]-16 && i<used[1]+16))continue;
+      const value=pathProjection(residual,reference,i,4);
+      if(value>score){score=value;position=i;}
     }
     if(position<0)return false;
     used.push(position);
@@ -202,6 +194,17 @@ function matchesPlayback(pcm,reference,end,history,refine=false){
   }
   return false;
 }
+// Keep the correlation loop independent of the search and path bookkeeping.
+// Only the winning position needs an amplitude for the residual update.
+function pathProjection(samples,ref,start,stride,amplitude=false){
+  let dot=0,power=0;
+  for(let j=0;j<samples.length;j+=stride){
+    const r=ref[start+j];
+    dot+=samples[j]*r;
+    power+=r*r;
+  }
+  return power>0?(amplitude?dot:dot*dot)/power:0;
+}
 // One voiced frame can match the wrong period of a vowel. At the pause
 // boundary, estimate candidate delays across the last 100 ms. Only an
 // independent fit on the current frame can suppress the speculative pause.
@@ -216,7 +219,7 @@ function estimatePaths(frames,ref,end,history){
     return Array.from({length:25},(_,j)=>center+j-12);
   });
   for(let path=0;path<4;path++){
-    let best=-1,score=0,gain=0;
+    let best=-1,score=0;
     for(const stride of history?[1]:[12,1]){
       const left=stride===12 || history?Math.max(0,end-12000):Math.max(0,best-6);
       const right=Math.min(ref.length-n,end-n,stride===12 || history?end-n:best+6);
@@ -232,15 +235,12 @@ function estimatePaths(frames,ref,end,history){
           if(distance>-16 && distance<16){repeated=true;break;}
         }
         if(repeated)continue;
-        let dot=0,power=0;
-        for(let j=0;j<n;j+=stride){
-          dot+=residual[j]*ref[i+j];
-          power+=ref[i+j]*ref[i+j];
-        }
-        if(power>0 && dot*dot>score*power){score=dot*dot/power;best=i;gain=dot/power;}
+        const value=pathProjection(residual,ref,i,stride);
+        if(value>score){score=value;best=i;}
       }
       if(!score)return lags;
     }
+    const gain=pathProjection(residual,ref,best,1,true);
     for(let j=0;j<n;j++)residual[j]-=gain*ref[best+j];
     lags.push(end-best-n+320);
   }

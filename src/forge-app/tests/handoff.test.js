@@ -442,6 +442,74 @@ test('questions and acknowledgments during acceptance keep the original receipt 
   assert.deepEqual(calls,['readHandoff','acceptHandoff']);
 });
 
+test('publication records the Forge request time and protects an unseen handoff without blocking withdrawal',async t=>{
+  let clock=1000;
+  t.mock.method(Date,'now',()=>clock);
+  const earlier=await setup();
+  clock=2000;
+  const newer=await setup({id:'103'});
+  const first=await earlier.invoke(),second=await newer.invoke();
+  assert.equal(first.submittedAt,1000);
+  assert.equal(second.submittedAt,2000);
+  let state,receipt=first;
+  const room=makeRoom(()=>receipt,s=>state=s,()=>{});
+  room.deskRevision(1500);
+  await room.checkHandoff();
+  assert.equal(state.handoff,null);
+  receipt=second;
+  await room.checkHandoff();
+  assert.equal(state.handoff.version,second.version);
+  assert.equal(state.handoff.canAccept,true);
+  room.reset();
+  receipt=await earlier.invoke('host');
+  room.deskRevision(1500);
+  await room.checkHandoff();
+  assert.equal(state.handoff.canWithdraw,true);
+  assert.equal(state.handoff.canAccept,false);
+});
+
+test('a revision during the very first read blocks the unseen old version in either response order',async()=>{
+  for(const slowFirst of [true,false]){
+    const f=await setup(),pending=Promise.withResolvers();
+    let state,reads=0;
+    const first=await f.invoke();
+    const room=makeRoom(op=>{
+      assert.equal(op,'readHandoff');
+      return ++reads===1?pending.promise:first;
+    },s=>state=s,()=>{});
+    const reading=room.checkHandoff();
+    room.deskRevision(Date.now());
+    if(!slowFirst){pending.resolve(first);await reading;}
+    await room.checkHandoff();
+    if(slowFirst){pending.resolve(first);await reading;}
+    assert.equal(state.handoff,null);
+    assert.match(state.notice,/changed/);
+    assert.equal(state.reading,false);
+    await room.checkHandoff(first);
+    assert.equal(reads,2);
+  }
+});
+
+test('a desk change only allows a strictly newer receiver proposal, with session-local scope',async()=>{
+  const f=await setup();
+  const receipt=await f.invoke();
+  let state,submittedAt;
+  const room=makeRoom(()=>({...receipt,submittedAt}),s=>state=s,()=>{});
+  room.deskRevision(2500);
+  room.deskRevision(2000);
+  for(submittedAt of [undefined,null,NaN,2001,2500]){
+    await room.checkHandoff();
+    assert.equal(state.handoff,null);
+  }
+  submittedAt=2501;
+  await room.checkHandoff();
+  assert.equal(state.handoff.canAccept,true);
+  room.reset();
+  submittedAt=undefined;
+  await room.checkHandoff();
+  assert.equal(state.handoff.canAccept,true);
+});
+
 test('a desk revision blocks rereading the same receiver action but permits a new Jira version',async()=>{
   let f=await setup(),state;
   const room=makeRoom(()=>f.invoke(),s=>state=s,()=>{});

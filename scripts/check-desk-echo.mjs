@@ -95,6 +95,9 @@ for(const clip of ['app','blocked','clear','person','status','vacant']){
         if(f.actions.includes('stop')){paused=pos+320;break;}
       }
       const ms=paused===null?null:(paused-start)/16;
+      if(process.argv.includes('--trace')){
+        console.log(JSON.stringify({clip,path,voice,start,paused,ms}));
+      }
       if(!stop)controls++;
       if(!stop?paused!==null:ms===null||ms<=0||ms>500)errors.push({clip,path,voice,ms});
       else if(stop)hits.push(ms);

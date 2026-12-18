@@ -40,6 +40,23 @@ test('one sender, one user and one Jira issue, with no arbitrary text or write c
   assert.doesNotMatch(JSON.stringify([...values]),/APP-1|host|secret proposal|cccccccc/);
 });
 
+test('a paired revision uses the Forge receipt time, never browser time or poll time',async()=>{
+  const {call,send}=setup();
+  await call('connect');
+  await send('revise',1,1100);
+  const next=await call('next',1,'host',issueKey,1700);
+  assert.deepEqual(next,{ok:true,command:'revise',revisionAt:1100});
+  assert.deepEqual(await call('next',1,'host',issueKey,20000),next);
+  let seen;
+  const link=liveLink({room:{deskRevision:time=>{seen=time;}},voice:{stopAudio(){}},
+    view:()=>({}),show(){},invoke:async(name,{op})=>op==='next'?next:{ok:true}});
+  try{
+    await link.connect(issueKey,code);
+    await flush();
+    assert.equal(seen,1100);
+  }finally{link.disconnect();}
+});
+
 test('follow-up takes its own reading and ignores the previous slow result',async()=>{
   let state;
   const pending=[];

@@ -54,6 +54,9 @@ export async function meetingEvidence(client,key) {
 // The caller binds the issue to Forge's issue or project context. The preview ID detects
 // changes, not authorization. Jira enforces user permissions on each request.
 export async function relayReview(client, key, input, publish = false, store = null) {
+  // Order the submission against desk revisions received in Forge, even
+  // when the Jira request itself finishes after a correction.
+  const submittedAt=publish?Date.now():null;
   const plan = planText(input?.plan);
   if (!key || !plan || plan.length > 400) {
     return {ok:false,message:'Open an issue and enter a proposal of up to 400 characters.'};
@@ -117,7 +120,7 @@ export async function relayReview(client, key, input, publish = false, store = n
     if(!after || after.raw.fields.updated===beforeFields.updated || comparable(source)!==comparable(after))
       return {...receipt,indexed:false};
     await store.set('relay-proposal-'+digest([raw.id,String(commentId)]),
-      {sourceId:after.sourceId,body:digest(review.lines)},createOnly);
+      {sourceId:after.sourceId,body:digest(review.lines),submittedAt},createOnly);
     return {...receipt,indexed:true};
   } catch {return {...receipt,indexed:false};}
 }
@@ -214,6 +217,7 @@ async function resolveHandoff(client,store,key,actor,expected,withdrawing) {
   // A withdrawal takes precedence even if an acceptance was already recorded.
   if(await store.get(retired))return withdrawn;
   return {ok:true,version,commentId:id,plan:lines[1],assignee:evidence.assignee,
+    submittedAt:saved.submittedAt??null,
     canWithdraw:!!actor && actor===latest.author.accountId,
     sourceId,evidence,acceptedAt,canAccept:canAccept && !acceptedAt,
     reason:evidence.appAssignee?'Assign a person and review the new version.':!owner?'No assignee. Assign a teammate in Jira, then review a new proposal.':owner===latest.author.accountId?'The proposer cannot accept their own handoff. Assign a different teammate in Jira and review a new proposal.':
