@@ -31,6 +31,26 @@ def load(raw):
 COMPETING = ('left', 'no', 'up', 'right', 'down', 'go')
 
 
+def tail_level(word):
+    """Last 10 ms RMS relative to peak, before any exact zero padding."""
+    x = np.asarray(word, dtype=np.float64)
+    active = np.flatnonzero(x)
+    if not active.size:
+        raise ValueError('Cannot audit a silent recording')
+    end = int(active[-1]) + 1
+    tail = x[max(0, end-160):end]
+    return float(np.sqrt(np.mean(tail**2)) / np.max(abs(x)))
+
+
+def audit_endings(targets, answers):
+    # A high-energy boundary merits listening. It is not a reason to
+    # exclude a case, move the time origin or assume the word was cut.
+    for name, words in [('Stop', targets), ('Yes', answers)]:
+        flags = {i:round(level, 3) for i, word in enumerate(words)
+                 if (level := tail_level(word)) >= .20}
+        print(name, 'high-energy endings (pair index, tail RMS / peak)', flags, flush=True)
+
+
 def equal_rms_pair(x, y):
     """Match RMS over one second from each onset, including trailing silence."""
     if not all(0 < len(z) <= 16000 and np.all(np.isfinite(z)) and np.any(z)
@@ -42,7 +62,7 @@ def equal_rms_pair(x, y):
     return a * gain, b * gain
 
 
-def cases(*, negatives=False, equal_rms=False):
+def cases(*, negatives=False, equal_rms=False, audit=False):
     with ARCHIVE.open('rb') as source:
         if hashlib.file_digest(source, 'sha256').hexdigest() != SHA:
             raise ValueError('Unexpected Speech Commands test archive')
@@ -84,6 +104,8 @@ def cases(*, negatives=False, equal_rms=False):
 
     targets = list(take('stop', 'yes'))
     answers = list(take('yes', 'stop'))
+    if audit:
+        audit_endings(targets, answers)
     if negatives:
         # Consume the positive cohort first so no speaker is shared.
         answers = list(take('yes', 'stop',len(COMPETING)))
@@ -158,11 +180,14 @@ if __name__ == '__main__':
         if sys.argv[1:] != ['--negatives']:
             raise SystemExit('Use --negatives alone for offline negative controls')
         raise SystemExit(int(check_negatives()))
-    rms = '--equal-rms' in sys.argv
+    flags = set(sys.argv[1:])
+    if flags == {'--audit'}:
+        cases(audit=True)
+        raise SystemExit(0)
+    if flags - {'--equal-rms', '--trace', '--strict', '--desk-stream'}:
+        raise SystemExit('Expected --equal-rms, --trace, --strict or --desk-stream')
+    rms = '--equal-rms' in flags
     if rms:
-        sys.argv.remove('--equal-rms')
-        if sys.argv[1:] not in ([], ['--desk-stream']):
-            raise SystemExit('Use --equal-rms alone or with --desk-stream')
         print('Equal one-second RMS, shared gain, no peak clipping', flush=True)
     runpy.run_path(str(Path(__file__).with_name('check-overlap-stream.py')),
-                   init_globals={'holdout': cases(equal_rms=rms)})
+                   init_globals={'holdout': cases(equal_rms=rms, audit=True)})

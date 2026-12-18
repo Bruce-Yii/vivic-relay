@@ -14,7 +14,7 @@ import websockets
 from faster_whisper import WhisperModel
 from faster_whisper.vad import get_speech_timestamps, VadOptions
 from overlap_stop import overlap_stop, affirmative_kind, possible_mixture, late_mixture, isolated_ack
-from short_turn import decode_turn
+from short_turn import decode_turn, trim_unconfirmed
 
 root = Path(__file__).resolve().parents[1] / "work"
 revision = "vivic-live" if os.getenv("RELAY_VIVIC_BASELINE") == "1" else "ae2f295f2"
@@ -209,7 +209,7 @@ async def session(ws):
         vad_cost += perf_counter() - scan
         vad_calls += 1
         if not spans:
-            if len(pcm) > 32000:
+            if trim_unconfirmed(len(pcm), total, onset):
                 pcm = pcm[-16000:]
                 onset, probed = None, False
                 if english:english.cancel()

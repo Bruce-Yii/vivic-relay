@@ -1,24 +1,10 @@
 """Local observer tool. Reads no Jira data and records no names or answers."""
 import argparse
 import csv
-import itertools
 import random
 import time
 from pathlib import Path
-from score_handoff import FIELDS, score
-
-
-def schedule(groups, rng):
-    if groups < 1:
-        raise ValueError('Supply at least one group of three participants')
-    combos=list(itertools.product(('jira','relay'),('A','B')))
-    rng.shuffle(combos)
-    for i,role in enumerate(('host','qa','oncall')*groups):
-        first,case=combos[i%4]
-        for order in ('1','2'):
-            yield dict(participant=f'P{i+1:03d}',role=role,order=order,case=case,flow=first)
-            first='relay' if first=='jira' else 'jira'
-            case='B' if case=='A' else 'A'
+from score_handoff import FIELDS, schedule, score_file, validate_task
 
 
 def observe(task, limit, ask=input, now=time.monotonic_ns):
@@ -67,16 +53,16 @@ def run(path,groups,limit,record=observe):
         rows=list(reader)
     if len(rows)>len(tasks):raise ValueError('Unexpected extra observations')
     for row,task in zip(rows,tasks):
-        if not all(row.get(k)==v for k,v in task.items()) or not all(row.values()):
-            raise ValueError('Incomplete observation or plan mismatch')
+        validate_task(row, task, timeout)
         if row['harmful']=='1':raise ValueError('Unsafe action recorded. Stop and investigate.')
     for task in tasks[len(rows):]:
         row=record(task,limit)
+        validate_task(row, task, timeout)
         with path.open('a',encoding='utf8',newline='') as out:
             csv.DictWriter(out,FIELDS).writerow(row)
         rows.append(row)
         if row['harmful']=='1':raise ValueError('Unsafe action recorded. Stop and investigate.')
-    return score(rows)
+    return score_file(path)
 
 
 if __name__=='__main__':

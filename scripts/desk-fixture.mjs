@@ -38,3 +38,21 @@ export function deskOnsetMs(pcm,control){
   }
   throw new Error('An isolated control must contain speech');
 }
+
+// Virtual cancellation is separate from keyword recognition and physical
+// silence. Exclude failed cases from latency but never from the verdict.
+export function deskMetrics(rows,pairs){
+  if(!Number.isInteger(pairs)||pairs<1||rows.length!==pairs*2 ||
+     rows.some((r,i)=>r.i!==i||r.expected!==(i<pairs?'stop':'ack'))){
+    throw new Error('Incomplete or unordered desk replay');
+  }
+  const ok=rows.filter(r=>!r.reasons.length);
+  const times=ok.filter(r=>r.expected==='stop').map(r=>r.cancelMs)
+    .filter(t=>Number.isFinite(t)&&t>=0).sort((a,b)=>a-b);
+  const n=times.length;
+  const medianMs=n?(times[Math.floor((n-1)/2)]+times[Math.floor(n/2)])/2:null;
+  const p95Ms=n?times[Math.ceil(.95*n)-1]:null;
+  const acknowledgments=ok.filter(r=>r.expected==='ack').length;
+  return {pairs,cancelled:n,acknowledgments,medianMs,p95Ms,
+    pass:n===pairs&&acknowledgments===pairs&&medianMs<=500&&p95Ms<=900};
+}

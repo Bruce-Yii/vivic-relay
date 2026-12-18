@@ -1,6 +1,15 @@
 """Bound the optional low-CPU decoder to short conversational turns."""
 import re
 
+
+def trim_unconfirmed(buffer_bytes, total_bytes, onset_bytes):
+    """Bound silence without resetting an active 16 kHz PCM16 short probe."""
+    if buffer_bytes <= 1000 * 32:
+        return False
+    # VAD can return no spans during the first syllable. Let the 640 ms
+    # command probe and the 800–1200 ms acknowledgment review finish first.
+    return onset_bytes is None or total_bytes - onset_bytes >= 1200 * 32
+
 SHORT_TURN = re.compile(
     r"(?:stop|pause|resume|continue|hold on|wait)(?: playback| speaking)?[.!]?"
     r"|(?:ok(?:ay)?|sounds good|got it|all right)[.!]?"

@@ -141,6 +141,23 @@ class SlowHitTest(unittest.TestCase):
 
 
 class MatchedLevelTest(unittest.TestCase):
+    def test_boundary_audit_keeps_all_inputs_and_counts_zero_padded_cuts(self):
+        import contextlib
+        import io
+        import runpy
+        import numpy as np
+        api = runpy.run_path(str(SOURCE.with_name('check-new-speakers.py')))
+        cut = np.pad(np.full(160, -32768, dtype=np.int16), (600, 480))
+        fading = np.concatenate([np.ones(160), np.full(160, .03)])
+        self.assertEqual(api['tail_level'](cut), 1.)
+        self.assertAlmostEqual(api['tail_level'](fading), .03)
+        original = cut.copy()
+        with contextlib.redirect_stdout(io.StringIO()) as capture:
+            api['audit_endings']([fading,cut], [fading,fading])
+        np.testing.assert_array_equal(cut, original)
+        self.assertIn('{1: 1.0}', capture.getvalue())
+        self.assertIn('{}', capture.getvalue())
+
     def test_equal_rms_for_different_word_lengths_without_clipping(self):
         import runpy
         import numpy as np

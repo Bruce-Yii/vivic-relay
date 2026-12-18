@@ -2,7 +2,7 @@ const $=id=>document.getElementById(id);
 const ws=new WebSocket('ws://'+location.host+'/'+document.querySelector('meta[name=desk]').content);
 const bars=Array.from({length:48},()=>$('meter').appendChild(document.createElement('i')));
 let ctx,stream,node,closed=false,ready=false,busy=false,muted=false,frames=0,turns=0,lastBeat=Date.now();
-let lastForegroundMs=0;
+let lastForegroundMs=0,weakTail=false;
 let reply,hot=0,strong=0,quiet=0,near=false,paused=false;
 const clips=new Map();
 function report(phase){
@@ -239,12 +239,15 @@ function detect(data){
   else{quiet++;hot=Math.max(0,hot-2);}
   // Require foreground peaks for speculative pauses. Soft speech still reaches ASR.
   if(reply)reply.fricatives=fricative && !echo?(reply.fricatives||0)+1:0;
-  if(!echo && (power/pcm.length>2200**2 ||
-    (power/pcm.length>950**2 && edge>power*.55)))strong++;
+  const peak=!echo && (power/pcm.length>2200**2 || fricative);
+  if(peak)strong++;
   if(quiet>=4)strong=0;
   // The recognizer and desk count the same 20 ms input frames. Remember
   // new foreground speech even if the source is already temporarily held.
-  if(loud && !echo && hot>=2 && strong>=2)lastForegroundMs=frames*20;
+  if(loud && !echo && hot>=2 && strong>=2){
+    weakTail=!peak && lastForegroundMs===frames*20-20;
+    lastForegroundMs=frames*20;
+  }
   if(!near && (hot>=5 || (hot>=2 && reply?.fricatives>=2)) && strong>=2){
     near=true;
     pauseReply();
@@ -297,7 +300,11 @@ ws.onmessage=({data})=>{
       if(!paused)playReply();
     }
   }
-  if(event.resume && current){near=false;hot=strong=0;playReply();}
+  // VAD ends on a sample boundary, while the desk records a frame end.
+  // Allow a single low-energy trailing frame after a settled final only.
+  const settledTail=weakTail && quiet>=6 && Number.isFinite(event.throughMs) &&
+    event.throughMs>=lastForegroundMs-20 && event.throughMs<lastForegroundMs;
+  if(event.resume && (current||settledTail)){near=false;hot=strong=0;playReply();}
   // A provisional acknowledgment can only release a speculative pause.
   // Keep explicit Pause, a newer foreground voice and a cancelled source intact.
   if(event.softResume && current && near && quiet>=6 && !paused && reply && !reply.source){

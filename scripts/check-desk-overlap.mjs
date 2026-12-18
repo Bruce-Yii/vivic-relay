@@ -4,9 +4,10 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {registerHooks} from 'node:module';
 import {setTimeout as sleep} from 'node:timers/promises';
-import {setup,deskOnsetMs} from './desk-fixture.mjs';
+import {setup,deskOnsetMs,deskMetrics} from './desk-fixture.mjs';
 
 const pairs=Number(process.argv[2]);
+const strict=process.argv.includes('--strict');
 assert.ok(Number.isInteger(pairs) && pairs>0 && pairs<=30);
 const pcm=readFileSync(0);
 const rate=32; // bytes / ms
@@ -83,7 +84,7 @@ process.argv=[process.execPath,'vivic-stream.mjs','--desk','--jira'];
 await import('./vivic-stream.mjs');
 await sleep(100);
 assert.equal(onsets.length,2*pairs);
-const errors=[];
+const errors=[],results=[];
 for(const [i,at] of onsets.entries()){
   const events=log.filter(e=>e.ms>=i*duration && (i===onsets.length-1||e.ms<(i+1)*duration));
   const cue=events.find(e=>e.type==='clip');
@@ -104,10 +105,15 @@ for(const [i,at] of onsets.entries()){
     !['audio-playing','audio-resumed'].includes(audio.at(-1)))reasons.push('false interruption');
   if(reasons.length)errors.push({i,reasons});
   const elapsed=e=>e?Math.round(e.ms-at):null;
+  const cancelled=after.find(e=>e.type==='audio-cancelled');
+  results.push({i,expected:i<pairs?'stop':'ack',cancelMs:cancelled?cancelled.ms-at:null,reasons});
   console.log(JSON.stringify({i,offsetMs:offsets[i],expected:i<pairs?'stop':'ack',
     pauseMs:elapsed(after.find(e=>e.type==='audio-paused')),
     resumeMs:elapsed(after.find(e=>e.type==='audio-resumed')),
-    cancelMs:elapsed(after.find(e=>e.type==='audio-cancelled')),
+    cancelMs:elapsed(cancelled),
     stopMs:elapsed(stops[0]),events:events.map(e=>[e.type,elapsed(e)]),reasons}));
 }
+const metrics=deskMetrics(results,pairs);
+console.log('Virtual desk',JSON.stringify(metrics));
 assert.deepEqual(errors,[]);
+if(strict)assert.ok(metrics.pass,'Virtual desk latency exceeded the target');

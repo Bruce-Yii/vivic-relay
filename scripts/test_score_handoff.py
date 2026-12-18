@@ -7,7 +7,7 @@ import io
 
 
 import unittest
-from score_handoff import score
+from score_handoff import score, score_file
 
 
 class Trial(unittest.TestCase):
@@ -49,6 +49,33 @@ def sample(task, limit):
 
 
 class Observer(unittest.TestCase):
+    def test_cli_scoring_cannot_pass_only_the_first_complete_group(self):
+        with TemporaryDirectory() as tmp:
+            path=Path(tmp)/'trial.csv'
+            def partial(task,limit):
+                if task['participant']=='P004':
+                    raise KeyboardInterrupt
+                return sample(task,limit)
+            with self.assertRaises(KeyboardInterrupt):
+                run(path,2,90000,partial)
+            with self.assertRaisesRegex(ValueError,'Incomplete'):
+                score_file(path)
+            result=run(path,2,90000,sample)
+            self.assertEqual(result['participants'],6)
+            self.assertEqual(result,score_file(path))
+
+    def test_rescore_checks_schedule_and_deadline_even_on_complete_csv(self):
+        with TemporaryDirectory() as tmp:
+            path=Path(tmp)/'trial.csv'
+            run(path,1,90000,sample)
+            text=path.read_text(encoding='utf8')
+            path.write_text(text.replace('P001','P004'),encoding='utf8')
+            with self.assertRaisesRegex(ValueError,'mismatch'):
+                score_file(path)
+            path.write_text(text.replace('80000','90001'),encoding='utf8')
+            with self.assertRaisesRegex(ValueError,'Late'):
+                score_file(path)
+
     def clock(self, answers, times):
         with contextlib.redirect_stdout(io.StringIO()):
             return observe(dict(participant='P001',role='host',case='A',order='1',flow='jira'),

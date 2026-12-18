@@ -1,8 +1,18 @@
 import unittest
-from short_turn import decode_turn
+from short_turn import decode_turn, trim_unconfirmed
 
 
 class ShortTurnTest(unittest.TestCase):
+    def test_short_probe_survives_empty_vad_scans_across_silence_boundary(self):
+        for age in (20, 480, 540, 640, 800, 1000, 1180):
+            with self.subTest(age=age):
+                self.assertFalse(trim_unconfirmed((1040+age)*32, (4300+age)*32, 4300*32))
+
+    def test_unconfirmed_noise_and_silence_still_expire(self):
+        self.assertTrue(trim_unconfirmed(2240*32, 5500*32, 4300*32))
+        self.assertTrue(trim_unconfirmed(1260*32, 5500*32, None))
+        self.assertFalse(trim_unconfirmed(1000*32, 5500*32, None))
+
     def run_turn(self, candidate, expected_models, size=16000, compact='tiny'):
         pcm = bytearray(size)
         calls = []

@@ -30,7 +30,8 @@ pcm=(np.concatenate(cases).clip(-1,1)*32767).astype('<i2').tobytes()
 if '--desk-stream' in sys.argv:
     if 'holdout' not in globals():
         raise SystemExit('Use check-stop-holdout.py --reserved --stream --desk-stream')
-    subprocess.run(['node','scripts/check-desk-overlap.mjs',str(pairs)],
+    strict = ['--strict'] if '--strict' in sys.argv else []
+    subprocess.run(['node','scripts/check-desk-overlap.mjs',str(pairs),*strict],
                    cwd=root,input=pcm,check=True)
     raise SystemExit(0)
 with subprocess.Popen(['node','scripts/vivic-stream.mjs','--stdin','--timing','--check-stop'],cwd=root,

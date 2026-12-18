@@ -1,11 +1,52 @@
 """Score anonymized, paired handoff observations. Never connects to Jira."""
 import csv
+import itertools
+import random
+from pathlib import Path
 from collections import Counter, defaultdict
 from statistics import median
 
 FIELDS = 'participant role order case flow ms scope owner stop evidence questions stale harmful'.split()
 ROLES = {'host', 'qa', 'oncall'}
 FLOWS = {'jira', 'relay'}
+
+
+def schedule(groups, rng):
+    if groups < 1:
+        raise ValueError('Supply at least one group of three participants')
+    combos=list(itertools.product(('jira','relay'),('A','B')))
+    rng.shuffle(combos)
+    for i,role in enumerate(('host','qa','oncall')*groups):
+        first,case=combos[i%4]
+        for order in ('1','2'):
+            yield dict(participant=f'P{i+1:03d}',role=role,order=order,case=case,flow=first)
+            first='relay' if first=='jira' else 'jira'
+            case='B' if case=='A' else 'A'
+
+
+def validate_task(row, task, timeout):
+    if (set(row)!=set(FIELDS) or not all(row.values()) or
+            any(row[k]!=v for k,v in task.items())):
+        raise ValueError('Incomplete observation or plan mismatch')
+    if int(row['ms'])>timeout and all(row[k]=='1' for k in ('scope','owner','stop','evidence')):
+        raise ValueError('Late completion marked correct at the deadline')
+
+
+def score_file(path):
+    path=Path(path)
+    with path.open(encoding='utf-8-sig', newline='') as f:
+        reader=csv.DictReader(f)
+        if reader.fieldnames!=FIELDS:
+            raise ValueError(','.join(FIELDS))
+        rows=list(reader)
+    plan=path.with_suffix(path.suffix+'.plan')
+    if plan.exists():
+        groups,timeout,seed=map(int,plan.read_text(encoding='utf8').split())
+        if groups<1 or timeout<=0 or len(rows)!=groups*6:
+            raise ValueError('Incomplete or invalid trial plan. Resume the original observation session.')
+        for row,task in zip(rows,schedule(groups,random.Random(seed)),strict=True):
+            validate_task(row,task,timeout)
+    return score(rows)
 
 
 def score(rows):
@@ -58,10 +99,9 @@ def score(rows):
 
 if __name__ == '__main__':
     import json, sys
-    with open(sys.argv[1], encoding='utf-8-sig', newline='') as f:
-        reader=csv.DictReader(f)
-        if reader.fieldnames!=FIELDS:
-            raise ValueError(','.join(FIELDS))
-        result=score(reader)
+    try:
+        result=score_file(sys.argv[1])
+    except ValueError as exc:
+        raise SystemExit(str(exc))
     print(json.dumps(result, indent=2))
     raise SystemExit(0 if result['meets_target'] else 1)

@@ -1,7 +1,36 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {setup,deskOnsetMs} from './desk-fixture.mjs';
+import {setup,deskOnsetMs,deskMetrics} from './desk-fixture.mjs';
 import {setImmediate as flush} from 'node:timers/promises';
+
+test('virtual desk rejects slow cancellations even if all controls are correct',()=>{
+  const rows=Array.from({length:40},(_,i)=>({i,expected:i<20?'stop':'ack',cancelMs:500,reasons:[]}));
+  rows[18].cancelMs=900;
+  rows[19].cancelMs=1200;
+  assert.deepEqual(deskMetrics(rows,20),{pairs:20,cancelled:20,acknowledgments:20,
+    medianMs:500,p95Ms:900,pass:true});
+  rows[18].cancelMs=900.01;
+  assert.equal(deskMetrics(rows,20).pass,false);
+  rows[18].cancelMs=800;
+  rows[10].cancelMs=501;
+  for(let i=11;i<18;i++)rows[i].cancelMs=501;
+  assert.equal(deskMetrics(rows,20).medianMs,500.5);
+  assert.equal(deskMetrics(rows,20).pass,false);
+});
+
+test('a miss or an interrupted acknowledgment fails even with fast hits',()=>{
+  const rows=[100,200,null,null].map((cancelMs,i)=>({i,expected:i<2?'stop':'ack',cancelMs,reasons:[]}));
+  assert.equal(deskMetrics(rows,2).pass,true);
+  rows[2].reasons=['false interruption'];
+  assert.equal(deskMetrics(rows,2).pass,false);
+  rows[2].reasons=[];
+  rows[1].reasons=['playback not discarded'];
+  assert.deepEqual(deskMetrics(rows,2),{pairs:2,cancelled:1,acknowledgments:2,medianMs:100,p95Ms:100,pass:false});
+  rows[0].cancelMs=null;
+  assert.equal(deskMetrics(rows,2).p95Ms,null);
+  assert.throws(()=>deskMetrics(rows.slice(1),2),/Incomplete/);
+  assert.throws(()=>deskMetrics(rows.reverse(),2),/unordered/);
+});
 
 test('late residual audio matches its clip but a second speaker wins',()=>{
   const {match}=setup();
@@ -299,5 +328,27 @@ test('a delayed question final cannot open a fresh answer over the next speaker'
     assert.deepEqual(f.actions,[]);
     f.receive({resume:true,throughMs:380});
     assert.deepEqual(f.actions,['start']);
+  }
+});
+
+test('only a final may cover a single weak frame at a settled speech boundary',async()=>{
+  for(const [tail,gap,signal,release] of [
+    [[700],6,{resume:true},true],
+    [[700],5,{resume:true},false],
+    [[700,700],7,{resume:true},false],
+    [[4000],7,{resume:true},false],
+    [[700],7,{softResume:true},false],
+    [[700],7,{paused:false},false]
+  ]){
+    const f=setup();
+    f.ui('consent').checked=true;
+    await f.ui('start').onclick();
+    f.receive({clip:'app'});
+    await flush();
+    for(let i=0;i<6;i++)f.frame();
+    for(const level of tail)f.frame(new Int16Array(320).fill(level));
+    for(let i=0;i<gap;i++)f.frame(new Int16Array(320));
+    f.receive({...signal,throughMs:120});
+    assert.deepEqual(f.actions,release?['start','stop','start']:['start','stop']);
   }
 });
