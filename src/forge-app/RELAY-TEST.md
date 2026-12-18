@@ -2,12 +2,14 @@
 
 ## Try a release decision without a microphone
 
-The installation page is titled **Context Card for Jira**. Choose **Get app**. Production 2.33.0 includes **VIVIC Relay** and **Try read-only example**. No audio setup, external API key or test comment is required.
+The installation page is titled **Context Card for Jira**. Choose **Get app**. Production 2.34.0 includes **VIVIC Relay** and **Try read-only example**. No audio setup, external API key or test comment is required.
 
 1. In a Jira project open **VIVIC Relay** and choose a work item or enter its key and press **Open**. For a new project, see [Starting with an empty project](INSTALL.md#starting-with-an-empty-project). Alternatively open **VIVIC Relay meeting** under **More actions** on an issue. On narrow screens, look under **More** in the project navigation. Check the issue key before continuing. The first row of the list is a disabled prompt. Choosing another work item clears the current meeting.
 2. Select **Try read-only example**. The two example statements are scripted. Jira supplies the visible issue status, assignment and blockers. The first proposal covers Android and iOS at 25%.
 3. Select **Interrupt with a correction**. You can click while Jira is still checking. Under **What changed**, the superseded plan should be crossed out. The current proposal covers Android at 5% and holds iOS. Only that proposal should be in the comment preview. Posting is disabled throughout the example.
 4. Ask **What’s blocking us?** or **Who owns it?**. Compare the answers with your work item. No visible blocker does not establish release approval. **Exit example** clears the sample turns. If a meeting is already in progress, finish it before starting an example.
+
+In a live meeting, **Open** beside the issue key or a blocker opens its Jira page in a new tab. **Open comment** on a handoff takes you to the source comment. Return to the meeting and wait for the Jira check before acting. These links are absent from the offline simulation.
 
 If someone edits a proposal comment in Jira, review and post a new proposal. Restoring the original text cannot make the edited comment eligible again. If the author retries the same withdrawal after losing the response, Relay checks access and confirms the existing withdrawal without posting another comment.
 
@@ -55,7 +57,7 @@ Use a disposable issue on the Jira site where the app was installed.
 
 After installation on a fresh site, open an issue from its project and check the meeting title and issue key. Verify the listed assignee and visible blockers against Jira, then repeat from the project page. Record the installed version, site, issue key and both outcomes. If the meeting action is missing, check the installed version and site permissions.
 
-If Jira blocks local recognition, the meeting displays an explanation in place of **Start listening**. In an empty meeting, expand **Import a VIVIC meeting**. Select **release-decision.jsonl** from the extracted review ZIP. If the file picker is unavailable, open [the sample as text](https://raw.githubusercontent.com/Bruce-Yii/vivic-relay/main/demo/release-decision.jsonl), copy all five lines into **Or paste JSONL**, then choose **Import pasted turns**. Expect five turns and one selectable proposal. Check turn 2. The preview should show Android at 5%, iOS on hold and a pause at 1% errors. Add “Wait, cancel the rollout.” Verify that the preview disappears. No comment is needed.
+If Jira blocks local recognition, the meeting displays an explanation in place of **Start listening**. In an empty meeting, expand **Import a VIVIC meeting**. Select **release-decision.jsonl** from the extracted review ZIP. If the file picker is unavailable, open [the sample as text](https://raw.githubusercontent.com/Bruce-Yii/vivic-relay/main/demo/release-decision.jsonl), copy all five lines into **Or paste JSONL**, then choose **Import pasted turns**. While an import is pending you can choose **Discard import** to return to the meeting. Disconnect the live desk before importing a recorded session. Expect five turns and one selectable proposal. Check turn 2. The preview should show Android at 5%, iOS on hold and a pause at 1% errors. Add “Wait, cancel the rollout.” Verify that the preview disappears. No comment is needed.
 
 ## Live meeting window
 

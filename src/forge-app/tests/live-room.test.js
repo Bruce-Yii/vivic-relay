@@ -387,3 +387,15 @@ test('a late created key cannot replace typed text, a selected issue or a newer 
     else assert.equal($('lookupHelp').textContent,'');
   }
 });
+
+test('evidence opens only same-site work items and numeric source comments',async()=>{
+  const {evidencePath}=await import('../src/live/app.js');
+  assert.equal(evidencePath('OPS_2-8'),'/browse/OPS_2-8');
+  assert.equal(evidencePath('OPS-18','4096'),'/browse/OPS-18?focusedCommentId=4096');
+  for(const key of ['','OPS-0',' OPS-1','//other.example','OPS-2?redirect=x','OPS-3/../4','OPS-1\n',null]){
+    assert.equal(evidencePath(key),null);
+  }
+  for(const id of ['','0','../8','9&x=y','9#fragment',null,{}]){
+    assert.equal(evidencePath('OPS-1',id),null);
+  }
+});

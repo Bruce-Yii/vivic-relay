@@ -135,11 +135,12 @@ export function bindTurn(draft,room){
 }
 
 export function bindTranscript($,importEvents,available,onDraft){
-  let version=0;
+  let version=0,reading=false;
   const excerpt=$('excerpt'),file=$('events'),error=$('fileError');
-  const pending=()=>!!excerpt.value.trim();
+  const pending=()=>reading || !!excerpt.value.trim();
   const clear=()=>{
     version++;
+    reading=false;
     excerpt.value=file.value=error.textContent='';
     $('importer').open=false;
   };
@@ -147,7 +148,8 @@ export function bindTranscript($,importEvents,available,onDraft){
     const blocked=!available();
     file.disabled=blocked || pending();
     excerpt.disabled=blocked;
-    $('loadExcerpt').disabled=blocked || !pending();
+    $('loadExcerpt').disabled=blocked || reading || !pending();
+    $('discardExcerpt').hidden=!pending();
   }
   function load(text){
     if(!available())return;
@@ -156,31 +158,57 @@ export function bindTranscript($,importEvents,available,onDraft){
     update();
     onDraft();
   }
+  $('discardExcerpt').onclick=()=>{clear();update();onDraft();};
   excerpt.oninput=()=>{
+    reading=false;
     version++;
     error.textContent='';
     update();
     onDraft();
   };
   $('loadExcerpt').onclick=()=>{
-    if(!pending())return;
+    if(reading || !pending())return;
     version++;
     try{load(excerpt.value);}catch(e){error.textContent=e.message;}
   };
   file.onchange=async()=>{
-    const selected=file.files[0],request=++version;
+    const selected=file.files[0];
     if(!selected || pending() || !available())return;
-    file.value=error.textContent='';
+    const request=++version;
+    file.value='';
+    reading=true;
+    error.textContent='Reading transcript…';
+    update();
+    onDraft();
     try{
       if(selected.size>48000)throw Error('Choose a shorter excerpt, up to 12,000 characters.');
       const text=await selected.text();
-      if(request===version)load(text);
+      if(request===version){
+        error.textContent='';
+        load(text);
+      }
     }catch(e){if(request===version)error.textContent=e.message;}
+    finally{
+      if(request===version){
+        reading=false;
+        update();
+        onDraft();
+      }
+    }
   };
   return {pending,clear,update};
 }
 
-export async function mount({invoke, context, createIssue}) {
+// Only Jira identifiers may form a target. Never route transcript text or
+// an arbitrary URL through the Forge bridge.
+export function evidencePath(key,commentId){
+  if(typeof key!=='string'||!/^[A-Z][A-Z0-9_]*-[1-9]\d*$/.test(key))return null;
+  if(commentId===undefined)return '/browse/'+key;
+  if(typeof commentId!=='string'||!/^[1-9]\d*$/.test(commentId))return null;
+  return '/browse/'+key+'?focusedCommentId='+commentId;
+}
+
+export async function mount({invoke, context, createIssue, openJira}) {
   const $ = id => document.getElementById(id);
 
   function button(parent,label,handler,disabled=false,cls='') {
@@ -189,9 +217,24 @@ export async function mount({invoke, context, createIssue}) {
     el.onclick=handler;
     return el;
   }
+  function sourceLink(parent,target,commentId){
+    if(isDemo || !openJira)return;
+    const path=evidencePath(target,commentId);
+    if(!path)return;
+    const title=commentId?'Open comment '+commentId:'Open '+target;
+    const link=button(parent,title+' ↗',async()=>{
+      if(!link.isConnected || link.disabled)return;
+      link.disabled=true;
+      try{await openJira(path);}
+      catch{
+        if(link.isConnected)link.textContent='Could not open Jira. Retry '+(commentId?'comment '+commentId:target)+' ↗';
+      }finally{link.disabled=false;}
+    },false,'sourceLink');
+    link.title=title+' in a new tab';
+  }
   let audio='off', state, key, paired=false, isDemo=false;
   const transcript=bindTranscript($,text=>room.importEvents(text),
-    ()=>!!key && !state.posting && !state.turns.length && ['off','pack'].includes(audio),
+    ()=>!!key && !paired && !state.posting && !state.turns.length && ['off','pack'].includes(audio),
     ()=>render(state));
   if(speechBlocked(document)){
     for(const id of ['listen','lang','status'])$(id).hidden=true;
@@ -234,15 +277,21 @@ export async function mount({invoke, context, createIssue}) {
     $('install').hidden=audio!=='pack';
     $('install').disabled=s.posting;
     $('listen').textContent=active?'Stop listening':'Start listening';
-    $('listen').disabled=s.posting || audio==='installing';
+    if(s.turns.length)transcript.clear();
+    const importing=transcript.pending();
+    $('listen').disabled=s.posting || audio==='installing' || importing;
+    $('pair').disabled=importing && !paired;
+    $('blockers').disabled=$('owner').disabled=importing || s.posting;
     $('lang').disabled=active || s.posting || audio==='installing';
     $('status').className=active?'muted on':'muted';
     $('status').textContent=audio==='listening'?'Listening':active?'Checking…':'Mic off';
     $('reset').disabled=s.posting;
     $('issues').disabled=$('directKey').disabled=$('openKey').disabled=s.posting;
-    $('add').disabled=$('draft').disabled=s.posting && !s.accepting;
+    $('add').disabled=$('draft').disabled=importing || (s.posting && !s.accepting);
     $('importer').hidden=!!s.turns.length || !key;
-    if(s.turns.length)transcript.clear();
+    $('importHint').textContent=!key || s.turns.length?'':importing?
+      'Import or discard the transcript before continuing.':paired?
+      'Disconnect Vivic Live before importing a recorded meeting.':'';
     transcript.update();
     $('count').textContent=s.turns.length+(s.turns.length===1?' turn':' turns');
     $('phase').textContent=s.withdrawing?'Withdrawing':s.accepting?'Accepting':s.reading?'Checking handoff':s.posting?'Posting':s.checking?'Checking Jira':s.checked?'Review':s.selected?'Check required':'Waiting';
@@ -271,15 +320,21 @@ export async function mount({invoke, context, createIssue}) {
     const facts=$('facts'), evidence=s.evidence;
     facts.replaceChildren();
     if(evidence){
-      node(facts,'p',evidence.key+' · '+evidence.status);
+      const issueLine=node(facts,'p',evidence.key+' · '+evidence.status);
+      sourceLink(issueLine,evidence.key);
       node(facts,'p',evidence.appAssignee?answer(evidence,'owner',false):
         evidence.assignee==='Unassigned'?'No one is assigned to this issue.':'Assigned to '+evidence.assignee+'. Assignment does not confirm a handoff.','muted');
       if(!evidence.pending.length)node(facts,'p','No unresolved blocking links visible.');
-      for(const d of evidence.pending)node(facts,'p','Blocked by '+d.key+' · '+(d.status||'Unknown status'),'rule');
+      for(const d of evidence.pending){
+        const blocker=node(facts,'p','Blocked by '+d.key+' · '+(d.status||'Unknown status'),'rule');
+        sourceLink(blocker,d.key);
+      }
     }
     $('asof').textContent=s.refreshing||s.checking?'Checking Jira…':s.sourceError||
       (s.observedAt?'Checked at '+new Date(s.observedAt).toLocaleTimeString():'Refresh to check this issue.');
     $('receipt').textContent=s.receipt?'Last '+(isDemo?'simulated ':'')+'comment · '+s.receipt:'';
+    if(s.receipt && s.handoff?.commentId!==s.receipt && s.retirement?.commentId!==s.receipt)
+      sourceLink($('receipt'),key,s.receipt);
     const list=$('transcript'), review=$('review');
     list.replaceChildren();
     review.replaceChildren();
@@ -307,6 +362,7 @@ export async function mount({invoke, context, createIssue}) {
         if(s.handoff || s.retirement){
           const h=s.handoff || s.retirement;
           node(review,'h3',(isDemo?'Simulation · ':'')+(h.stale?'Outdated proposal':'Proposal')+' · Comment '+h.commentId);
+          if(h.commentId)sourceLink(review,key,h.commentId);
           if(h.stale){
             node(review,'p','This proposal cannot be accepted. Check the original comment in Jira before withdrawing it.');
           }else{
@@ -382,6 +438,7 @@ export async function mount({invoke, context, createIssue}) {
   const link=liveLink({invoke,room,voice,view:()=>state,
     show(message,active){
       paired=active;
+      transcript.update();
       showTrial(state);
       $('pairCode').hidden=active;
       $('pair').textContent=active?'Disconnect':'Connect live';

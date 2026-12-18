@@ -41,7 +41,9 @@
 <label for="excerpt">Or paste JSONL</label>
 <textarea id="excerpt" spellcheck="false" autocomplete="off" rows="3" placeholder="One VIVIC event per line" aria-describedby="fileError"></textarea>
 <button type="button" id="loadExcerpt">Import pasted turns</button>
+<button type="button" hidden id="discardExcerpt">Discard import</button>
 <p role="status" id="fileError"></p></details>
+<p class="muted" role="status" id="importHint"></p>
 <div class="row controls">
 <select aria-label="Recognition language" id="lang"><option value="en-US">English</option><option value="zh-CN">中文</option></select>
 <button id="listen">Start listening</button><span class="muted" id="status" role="status">Mic off</span>

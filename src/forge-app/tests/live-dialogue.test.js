@@ -133,8 +133,11 @@ test('invalid imports leave a clean session and do not overwrite previous meetin
     assert.throws(()=>f.room.importEvents(data));
     assert.equal(f.state.turns.length,0);
   }
-  f.room.accept('New proposal');
+  const tooLate=JSON.stringify({action:'input.transcript.done',data:{turn:'u999999999',text:'Release at 25%.'}});
+  assert.throws(()=>f.room.importEvents(tooLate),/Turn numbers/);
+  f.room.accept('Wait, Android only at 5%.');
   assert.equal(f.state.turns[0].index,1);
+  assert.equal(f.state.turns[0].text,'Wait, Android only at 5%.');
 });
 
 test('a partial interruption followed by a near-echo final cannot preserve an old review',async()=>{

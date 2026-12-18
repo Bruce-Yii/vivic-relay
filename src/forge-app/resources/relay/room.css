@@ -22,3 +22,6 @@ button,select,textarea{font:inherit;font-size:14px;border-radius:6px;padding:8px
 #lookupHelp:not(:empty){margin-top:8px;color:#44546f;font-size:14px}
 
 #importer label{display:block;margin-top:12px}#excerpt{font:13px/1.45 monospace;color:#172b4d}
+
+.sourceLink{display:inline-block;font-weight:600;color:#0759b1;background:transparent;border:0;padding:4px 6px;font-size:13px;overflow-wrap:anywhere}
+.sourceLink:hover{text-decoration:underline;background:#e3edff;color:#07478a}

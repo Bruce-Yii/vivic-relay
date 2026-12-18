@@ -99,3 +99,25 @@ test('pasted turns override an earlier file read and require explicit review',as
   assert.equal(state.turns.length,0);
   assert.equal($('loadExcerpt').disabled,true);
 });
+
+test('a pending file blocks acceptance until completion, failure or explicit discard',async()=>{
+  const {bindTranscript}=await import('../src/forge-app/src/live/app.js');
+  const elements={},$=id=>elements[id]??={value:''};
+  const loaded=[],states=[];
+  const input=bindTranscript($,text=>loaded.push(text),()=>true,()=>states.push(input.pending()));
+  for(const mode of ['discard','failure','success']){
+    const delayed=Promise.withResolvers();
+    $('events').files=[{text:()=>delayed.promise,size:100}];
+    const reading=$('events').onchange();
+    assert.equal(input.pending(),true);
+    assert.equal(states.at(-1),true);
+    assert.equal($('loadExcerpt').disabled,true);
+    if(mode==='discard')$('discardExcerpt').onclick();
+    if(mode==='failure')delayed.reject(Error('Cannot read file'));
+    else delayed.resolve(mode);
+    await reading;
+    assert.equal(input.pending(),false);
+    assert.equal(states.at(-1),false);
+  }
+  assert.deepEqual(loaded,['success']);
+});
