@@ -1,6 +1,6 @@
 # VIVIC Relay and Context Card for Jira — installation and test guide
 
-> **Production 2.31.0** supports direct lookup by work item key and manual meeting turns in the same window.
+> **Production 2.32.0** supports direct lookup by work item key and manual meeting turns in the same window.
 > The existing demo site has Relay installed. Independent installation on a second site remains unverified.
 
 ## Install from the competition entry

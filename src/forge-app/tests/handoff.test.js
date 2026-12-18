@@ -121,6 +121,33 @@ test('indexing failure does not invite a duplicate comment or permit a claim',as
   assert.equal(f.writes,1);
 });
 
+test('a comment replaced during the initial lookup never reaches the recipient as actionable',async()=>{
+  for(const change of ['replace','edit','hidden']){
+    const f=await setup(),reading=Promise.withResolvers(),resume=Promise.withResolvers();
+    const get=f.store.get;
+    f.store.get=async key=>{
+      if(key.startsWith('relay-accepted-')){
+        reading.resolve();
+        await resume.promise;
+      }
+      return get(key);
+    };
+    let state;
+    const room=makeRoom(()=>f.invoke('qa'),s=>state=s,()=>{});
+    const pending=room.checkHandoff();
+    await reading.promise;
+    const newer=structuredClone(f.comment);
+    if(change==='replace')newer.id='103';
+    if(change==='edit')newer.body.content[1].content[0].text='New plan';
+    f.client.latestComment=async()=>change==='hidden'?null:newer;
+    resume.resolve();
+    await pending;
+    assert.equal(state.handoff,null,change);
+    assert.equal(state.reading,false);
+    assert.equal([...f.db.keys()].some(key=>key.startsWith('relay-accepted-')),false);
+  }
+});
+
 test('late reads cannot cross sessions and old buttons cannot accept a different version',async()=>{
   const f=await setup(),pending=Promise.withResolvers();
   let state;

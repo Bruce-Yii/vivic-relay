@@ -158,7 +158,7 @@ and "No context gaps".
 ### 3:05–3:45 — Why it is built this way
 
 **Visual:** Cut to `src/core/engine.js` showing `SEVERITY_WEIGHT`, then the test run output
-showing `pass 386`.
+showing `pass 387`.
 
 **Voice-over:**
 
@@ -169,7 +169,7 @@ showing `pass 386`.
 > content never leaves Atlassian — the app declares zero external network access.
 >
 > The scoring is plain arithmetic with published weights, so anyone can audit it. The core is
-> pure functions with three hundred eighty-six tests, and everything runs as the signed-in
+> pure functions with three hundred eighty-seven tests, and everything runs as the signed-in
 > user, so it can never show you an issue you could not already open.
 >
 > Context Card. Built on Forge, for the moment before the work starts.

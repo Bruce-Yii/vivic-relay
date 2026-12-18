@@ -143,6 +143,12 @@ async function resolveHandoff(client,store,key,actor,expected,withdrawing) {
   const latest=await client.latestComment(key);
   if(!latest?.id || latest.body?.type!=='doc' || !Array.isArray(latest.body.content))return missing;
   const id=String(latest.id);
+  const sameComment=async()=>{
+    const fresh=await client.latestComment(key);
+    return !!fresh?.id && String(fresh.id)===id && fresh.author?.accountId===latest.author?.accountId &&
+      fresh.created===latest.created && fresh.updated===latest.updated &&
+      isDeepStrictEqual(fresh.body,latest.body);
+  };
   const saved=await store.get('relay-proposal-'+digest([raw.id,id]));
   if(!saved)return missing;
   const lines=latest.body.content.map(block=>block?.type==='paragraph' && block.content?.length===1 &&
@@ -194,10 +200,7 @@ async function resolveHandoff(client,store,key,actor,expected,withdrawing) {
     // The receipt and withdrawal lookups can outlive Jira access or the
     // proposal itself. Recheck as the assignee before creating the durable
     // acceptance. A failed readback alone would leave a hidden acceptance.
-    const fresh=await client.latestComment(key);
-    if(!fresh?.id || String(fresh.id)!==id || fresh.author?.accountId!==latest.author.accountId ||
-       fresh.created!==latest.created || fresh.updated!==latest.updated ||
-       !isDeepStrictEqual(fresh.body,latest.body))return unavailable;
+    if(!await sameComment())return unavailable;
     const before=await readSource(client,key);
     if(before?.sourceId!==sourceId)return changed(before);
     try {
@@ -214,6 +217,9 @@ async function resolveHandoff(client,store,key,actor,expected,withdrawing) {
   // receipt were being read. Return only the newly visible issue facts.
   const current=await readSource(client,key);
   if(current?.sourceId!==sourceId)return changed(current);
+  // The issue fields may stay identical when another room posts, edits or
+  // loses access to the source comment during this lookup.
+  if(!await sameComment())return unavailable;
   // A withdrawal takes precedence even if an acceptance was already recorded.
   if(await store.get(retired))return withdrawn;
   return {ok:true,version,commentId:id,plan:lines[1],assignee:evidence.assignee,

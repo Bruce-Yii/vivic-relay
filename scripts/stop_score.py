@@ -126,15 +126,48 @@ def reject_competitor(buf,age,complete):
     if rival is None:return False
     strong=probability(residual,x)>.98
     if 560<=age<=800:
-        if strong and probability(streaming,x)>.50:return False
+        if strong and probability(streaming,x)>.50:
+            # At the word ending distinguish a stable competing word from
+            # one transient alternative. Use only the same onset.
+            if age<720 or competing_word(x,.90)!=rival:return False
+            prior=window.copy()
+            prior[(age-80)*16:]=0
+            return competing_word(features(prior[None]),.90)==rival
         if not strong and competing_word(x)==rival:return True
         prior=window.copy()
         prior[(age-80)*16:]=0
         return competing_word(features(prior[None]),2/3)==rival
-    if strong:return False
+    if strong:
+        # A delayed retry must still agree with the live crop. A later
+        # speaker cannot be vetoed by the frozen 800 ms window alone.
+        if age<=800 or competing_word(x,.90)!=rival:return False
+        prior=window.copy()
+        prior[720*16:]=0
+        return (competing_word(features(prior[None]),.90)==rival
+                and competing_word(features(buf[None]))==rival)
     # Once the first window has slid, require that same word to be
     # the majority prediction on fresh audio too.
     return age<=800 or competing_word(features(buf[None]),.50)==rival
+
+def finished_stop(buf):
+    """Check a completed short word once at 480 ms, after quiet audio."""
+    # Four quiet 20 ms frames rule out a transient dip in ongoing speech.
+    if not np.all(np.mean(buf[-1280:].reshape(4,320)**2,axis=1)<.0001):
+        return False
+    window=np.zeros(12800,dtype='float32')
+    # Align to the first active sample within the onset frame. The stream
+    # can split the first consonant across adjacent 10 ms blocks.
+    clip=buf[-7840:]
+    active=np.flatnonzero(abs(clip[:320])>.01)
+    if not active.size:
+        return False
+    word=clip[active[0]:]
+    window[:len(word)]=word
+    x=features(window[None])
+    return (probability(words,x)>.80 and probability(mixed,x)>.95
+            and probability(streaming,x)>.95 and probability(guard,x)>.95
+            and probability(residual,x)>.95)
+
 
 def uncertain_overlap(buf):
     """Veto automatic resume only. Never emit a stop from this lower-confidence path."""
@@ -196,6 +229,8 @@ def detect(stream, on_uncertain=None):
             confirmed=(bool(previous & current & 7)
                        or (age==480 and bool(current & EARLY_CONSENSUS))
                        or (age==800 and bool(current & LATE_CONSENSUS)))
+            if age==480 and not confirmed:
+                confirmed=finished_stop(buf)
             previous=current
         if on_uncertain and age==560 and not confirmed and uncertain_overlap(buf):
             on_uncertain(onset,clock)

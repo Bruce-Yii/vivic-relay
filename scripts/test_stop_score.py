@@ -15,6 +15,41 @@ def replay(votes, samples):
 
 
 class PrefixTest(unittest.TestCase):
+    def test_short_word_needs_quiet_and_all_five_votes(self):
+        samples=np.zeros(12800,dtype='float32')
+        samples[-7700:-4000]=.2
+        for i in range(5):
+            votes=[1.]*5
+            votes[i]=.5
+            with patch.object(worker,'probability',side_effect=votes):
+                self.assertFalse(worker.finished_stop(samples))
+        with patch.object(worker,'probability',return_value=1.):
+            self.assertTrue(worker.finished_stop(samples))
+            for i in range(4):
+                noisy=samples.copy()
+                noisy[11520+i*320:11520+(i+1)*320]=.1
+                self.assertFalse(worker.finished_stop(noisy))
+            self.assertFalse(worker.finished_stop(np.zeros_like(samples)))
+
+    def test_short_word_keeps_the_first_partial_frame_and_obeys_veto(self):
+        samples=np.zeros(12800,dtype='float32')
+        samples[-7720:-4000]=.25
+        with patch.object(worker,'probability',return_value=1.),patch.object(
+                worker,'features',wraps=worker.features) as extract:
+            self.assertTrue(worker.finished_stop(samples))
+            window=extract.call_args.args[0][0]
+            self.assertTrue(np.all(window[:3720]==.25))
+            self.assertFalse(window[3720:].any())
+        for veto in (True,False):
+            audio=np.r_[np.full(4800,3000),np.zeros(6000)].astype('<i2')
+            with patch.object(worker,'score',return_value=0),patch.object(
+                    worker,'mixed_prefix',return_value=0),patch.object(
+                    worker,'finished_stop',return_value=True) as short,patch.object(
+                    worker,'reject_competitor',return_value=veto):
+                hits=list(worker.detect(io.BytesIO(audio.tobytes())))
+            self.assertEqual(hits,[] if veto else [480])
+            short.assert_called_once()
+
     def test_new_turn_after_silence_rearms_and_discards_previous_audio(self):
         audio=np.r_[np.full(1600,3200),np.zeros(5600),np.full(1600,6400)]
         windows=[]
@@ -58,7 +93,7 @@ class PrefixTest(unittest.TestCase):
         buf=np.linspace(-.2,.2,12800,dtype='float32')
         prior=buf[::-1].copy()
         for age,word,residual,expected in [
-                (470,[],.1,False),(480,[4],.1,True),(800,[4],.99,False),
+                (470,[],.1,False),(480,[4],.1,True),(800,[4,None],.99,False),
                 (810,[4,4],.2,True),(810,[4,6],.2,False),(810,[4,None],.2,False),
                 (1600,[],.2,False)]:
             with self.subTest(age=age,word=word),patch.object(
@@ -80,6 +115,24 @@ class PrefixTest(unittest.TestCase):
                     worker,'features',side_effect=lambda x:x),patch.object(
                     worker,'probability',side_effect=lambda m,x:residual if m is worker.residual else streaming):
                 self.assertEqual(worker.reject_competitor(buf,560,None),expected)
+
+    def test_late_word_needs_consistent_high_confidence_even_at_the_tail(self):
+        buf=np.linspace(-.2,.2,12800,dtype='float32')
+        for current,prior,expected in [(4,4,True),(4,5,False),(None,4,False),(4,None,False)]:
+            def label(x,threshold=.80):
+                if threshold!=.90:return 4
+                return current if x[0,680*16] else prior
+            with patch.object(worker,'features',side_effect=lambda x:x),patch.object(
+                    worker,'competing_word',side_effect=label),patch.object(
+                    worker,'probability',return_value=.99):
+                self.assertEqual(worker.reject_competitor(buf,720,None),expected)
+
+    def test_frozen_alternative_requires_fresh_confirmation(self):
+        buf=np.linspace(-.2,.2,12800,dtype='float32')
+        for fresh in (4,5,None):
+            with patch.object(worker,'probability',return_value=.99),patch.object(
+                    worker,'competing_word',side_effect=[4,4,4,fresh]):
+                self.assertEqual(worker.reject_competitor(buf,890,buf.copy()),fresh==4)
 
     def test_veto_does_not_lock_out_the_next_confirmation(self):
         with patch.object(worker,'reject_competitor',side_effect=[True,False]):
