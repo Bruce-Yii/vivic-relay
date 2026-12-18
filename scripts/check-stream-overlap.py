@@ -48,10 +48,11 @@ if __name__=='__main__':
             proc.stdin.write(pcm[i:i+640])
             proc.stdin.flush()
         out,logs=proc.communicate(timeout=30)
-        assert proc.returncode==0
+        assert proc.returncode==0, logs.decode(errors='replace')[-1200:]
         finals=[l.split() for l in logs.decode().splitlines() if ' final ' in l and l.startswith('Timing')]
         lines=[json.loads(l)['data']['text'] for l in out.splitlines()]
-        assert len(lines)==len(finals)==len(cases), 'missing or merged turns'
+        print('local delayed acknowledgments',logs.count(b'Local ASR delayed acknowledgment'))
+        assert len(lines)==len(finals)==len(cases), ('missing or merged turns',len(finals),lines)
         for i,(row,text) in enumerate(zip(finals,lines)):
             print(cases[i][:2],row[3],text)
         assert all(row[3]=='ack' for row in finals[3::4]), 'acknowledgment interrupted playback'

@@ -5,6 +5,9 @@ import json
 import re
 import sys
 from pathlib import Path
+# Do not busy-wait for decoder workers while the meeting desk is streaming.
+os.environ.setdefault("OMP_WAIT_POLICY", "PASSIVE")
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
 import numpy as np
 import websockets
 from faster_whisper import WhisperModel
@@ -17,7 +20,7 @@ sys.path.insert(0, str(root / "vivic-live" / revision / "local"))
 from asr_server import build
 
 model = build(str(root / "sherpa-onnx-streaming-paraformer-bilingual-zh-en"), 3, 450)
-finalizer = WhisperModel("base.en", device="cpu", compute_type="int8",
+finalizer = WhisperModel("base.en", device="cpu", compute_type="int8", cpu_threads=3,
                          download_root=str(root / "relay-hf"), local_files_only=True)
 
 
@@ -62,6 +65,11 @@ async def session(ws):
         if not isinstance(msg, bytes):
             if msg != "EOS":
                 continue
+            # The sender already padded the tail. A WebSocket pong confirms
+            # that all preceding recognition messages reached its event loop.
+            pong = await ws.ping()
+            await pong
+            print("asr drained", flush=True)
             msg = bytes(32000)
         pcm.extend(msg)
         total += len(msg)

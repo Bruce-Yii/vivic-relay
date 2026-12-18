@@ -5,7 +5,7 @@
  */
 import {spawn} from 'node:child_process';
 import {createServer} from 'node:http';
-import {devNull} from 'node:os';
+import {devNull,constants,setPriority} from 'node:os';
 import {once} from 'node:events';
 import {createInterface} from 'node:readline';
 import {setTimeout as sleep} from 'node:timers/promises';
@@ -17,7 +17,7 @@ const {loadConfig}=await import(`../work/vivic-live/${revision}/src/config.ts`);
 const {RealtimeSession}=await import(`../work/vivic-live/${revision}/src/session.ts`);
 const {LocalStreamingAsr}=await import(`../work/vivic-live/${revision}/src/providers/localSpeech.ts`);
 const fastControl=revision==='vivic-live'?null:(await import(`../work/vivic-live/${revision}/src/controls.ts`)).classifyFastControl;
-import {likelyReply,shouldRevise} from './vivic-floor.mjs';
+import {likelyReply,shouldRevise,delayedAck} from './vivic-floor.mjs';
 import {makeRoom} from '../src/forge-app/src/live/room.js';
 import {readMeeting} from '../src/forge-app/src/core/meeting.js';
 
@@ -67,6 +67,12 @@ const silence=createServer((req,res)=>{
 });
 const asr=spawn('python',['-u','scripts/vivic-asr.py'],
   {cwd:root,stdio:['ignore','pipe','inherit'],windowsHide:true});
+// One notch above normal for the bounded Windows speech worker only. Other
+// processes and system settings stay unchanged. Never request realtime.
+if(process.platform==='win32' && asr.pid){
+  try{setPriority(asr.pid,constants.priority.PRIORITY_ABOVE_NORMAL);}
+  catch{console.error('Using normal ASR scheduling');}
+}
 let session;
 const keyword=desktop||process.argv.includes('--check-stop')?
   spawn('python',['-u','scripts/stop_score.py'],{cwd:root,stdio:['pipe','pipe','inherit'],windowsHide:true}):null;
@@ -123,7 +129,9 @@ try{
       if(/^overlap-stop \d+$/.test(line))detected(Number(line.split(' ')[1]),'overlap');
     });
   }
-  session=new RealtimeSession(cfg,{
+  const voiced=[];
+  let consecutive=0,finalSeen=false,local;
+  const transport={
     sendBinary(b){
       assert.ok(duplex && started && !stopped,'Unexpected audio after barge-in');
       replyBytes+=b.length;
@@ -153,16 +161,24 @@ try{
         return;
       }
       if(e.action!=='input.transcript.done')return;
+      finalSeen=true;
       assert.notEqual(e.data.source,'text');
       if(elapsed()<replyUntil && likelyReply(e.data.text,state.query?.topic)){
         desk?.notify({partial:'Playback echo ignored',resume:true});
         return;
       }
       if(desktop && events.length>=200){desk.end('200 turns reached. Reconnect for a new meeting.');return;}
+      if(stdin&&!sender)e={...e,data:{...e.data,turn:'u'+(events.length+1)}};
       events.push(e);
-      if(desktop && pendingReply && !interrupted && elapsed()<replyUntil){
-        const intent=fastControl?.(e.data.text,{speaking:!paused,paused,runningDelegations:0,autoEndCall:false});
+      if(desktop){
+        // A late or repeated playback control is never a proposal revision.
+        const intent=fastControl?.(e.data.text,{speaking:true,paused:true,runningDelegations:0,autoEndCall:false});
         if(intent==='pause_output'||intent==='resume_output'){
+          if(!pendingReply||interrupted||superseded()||elapsed()>=replyUntil||
+             (intent==='resume_output'&&!paused)){
+            desk.notify({text:e.data.text,label:'Playback unchanged'});
+            return;
+          }
           paused=intent==='pause_output';
           desk.notify({paused,text:e.data.text,label:paused?'Playback paused':'Resume requested'});
           return;
@@ -200,15 +216,34 @@ try{
         state.query?.index===state.turns[0]?.index?'Jira · '+row.topic:row.kind});
       if(stdin&&!mic&&!desktop)process.stdout.write(JSON.stringify(e)+'\n');
     }
-  },desktop?{createAsr(c,provider){
+  };
+  session=new RealtimeSession(cfg,transport,stdin?{createAsr(c,provider){
     assert.equal(provider,'local');
-    const recognizer=new LocalStreamingAsr(c.localUrl);
-    recognizer.on('utterance',u=>{if(u.definite)finalEnd=u.endMs;});
+    const recognizer=local=new LocalStreamingAsr(c.localUrl);
+    recognizer.on('utterance',u=>{
+      if(!u.definite)return;
+      finalEnd=u.endMs;
+      finalSeen=false;
+      // Vivic emits accepted finals synchronously. Restore only a verified
+      // local acknowledgment it filtered while the decoder was backlogged.
+      queueMicrotask(()=>{
+        if(finalSeen||finalEnd!==u.endMs||desk?.ended||!delayedAck(u,sent/32,voiced))return;
+        if(timing)console.error('Local ASR delayed acknowledgment',u.endMs);
+        transport.sendJson({action:'input.transcript.done',data:{text:u.text,source:'local-asr'}});
+      });
+    });
     return recognizer;
   }}:{});
   session.onText(JSON.stringify({action:'attach_session',delegation:{type:'client'}}));
   const push=frame=>{
     sent+=frame.length;
+    if(stdin && frame.length===640){
+      let power=0;
+      for(let i=0;i<640;i+=2)power+=frame.readInt16LE(i)**2;
+      consecutive=power>320*(32768*.036)**2?consecutive+1:0;
+      if(consecutive>=3)voiced.push(sent/32);
+      while(voiced.length && voiced[0]<sent/32-30000)voiced.shift();
+    }
     if(keyword?.stdin.writable)keyword.stdin.write(frame);
     session.onBinary(frame);
   };
@@ -251,7 +286,15 @@ try{
     }
     assert.ok(rows.length>=2 && rows[1].audioMs<pcm.length/32,'Need live turns before EOF');
   }
-  for(let i=0;i<55;i++){push(Buffer.alloc(640));await sleep(20);} await sleep(1100);
+  for(let i=0;i<55;i++){push(Buffer.alloc(640));await sleep(20);}
+  if(local && !mic && !desk?.ended){
+    // Wait for a finite replay to drain. Explicit disconnects never wait.
+    await new Promise((resolve,reject)=>{
+      const timer=setTimeout(()=>reject(Error('Timed out draining local ASR')),20000);
+      lines.on('line',line=>{if(line==='asr drained'){clearTimeout(timer);resolve();}});
+      local.finish();
+    });
+  }else await sleep(1100);
   await sender?.flush();
   assert.deepEqual(errors,[]);
   if(!stdin)assert.ok(partial>0 && events.length>0);

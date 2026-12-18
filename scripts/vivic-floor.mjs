@@ -1,3 +1,11 @@
+// Match upstream's three consecutive 20 ms speech frames, but locate them
+// within the actual ASR span instead of the time the decoder finished.
+export function delayedAck(u,nowMs,voiced){
+  return u.definite && /^(?:yes|yeah|okay|ok)[.!]?$/iu.test(u.text.trim()) &&
+    nowMs-u.endMs>=1500 && u.startMs>=0 && u.endMs>u.startMs &&
+    voiced.some(t=>t>=u.startMs+60 && t<=u.endMs);
+}
+
 // No Jira fields cross into this process. Recognize only the short English
 // forms that Relay itself can read, while a spoken reply is plausible.
 export function likelyReply(text,topic){
