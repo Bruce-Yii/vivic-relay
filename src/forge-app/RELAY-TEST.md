@@ -2,7 +2,7 @@
 
 ## Try a release decision without a microphone
 
-The installation page is titled **Context Card for Jira**. Choose **Get app**. Production 2.17.0 includes **VIVIC Relay** and **Try read-only example**. No audio setup, external API key or test comment is required.
+The installation page is titled **Context Card for Jira**. Choose **Get app**. Production 2.19.0 includes **VIVIC Relay** and **Try read-only example**. No audio setup, external API key or test comment is required.
 
 1. In a Jira project open **VIVIC Relay** and choose a work item. Alternatively open **VIVIC Relay meeting** under **More actions** on an issue. On narrow screens, look under **More** in the project navigation. Check the issue key before continuing.
 2. Select **Try read-only example**. The two example statements are scripted. Jira supplies the visible issue status, assignment and blockers. The first proposal covers Android and iOS at 25%.
@@ -18,8 +18,12 @@ After eight seconds waiting for the initial Jira connection or work item list, *
 ## One-person verification
 
 1. Note the current comment count on an open test issue with a blocking link. Run the read-only steps above from **VIVIC Relay** in project navigation and again from **More actions** on the same issue. Compare the blocker key with Jira. Exit the example and verify the comment count is unchanged.
-2. If a tracked test proposal already exists, use **Check latest handoff** in an empty meeting. Otherwise, on an authorized disposable issue only, add “Both platforms at 25%”, check the turn, then add “Wait, Android only at 5%. Hold iOS. Pause if errors reach 1%.” Check the second turn and confirm that only the correction is proposed. Post once and use **Check posted handoff**.
-3. Compare the returned ID and wording with the latest native Jira comment. Readback must add no comment. On your own unassigned or self-assigned proposal, check that no acceptance time or acceptance button appears. Stop here. A separate assignee must accept their own handoff. Reassignment invalidates the earlier proposal.
+2. **Read an existing proposal.** In an empty meeting, choose **Check latest handoff**. If one is available, compare the comment ID and wording with Jira. Skip step 3. If none is available and you only have read access, stop here. The read-only exercise above is complete.
+3. **Optional write test.** Use a disposable, unassigned issue where you are authorized to add a comment. Check the issue key and note its comment count. Exit the example before typing.
+   * Enter “Both platforms at 25%”. Choose **Add turn** and **Check this turn**. Leave the first preview unposted.
+   * Enter “Wait, Android only at 5%. Hold iOS. Pause if errors reach 1%.” Choose **Add turn** and check the new turn. Confirm that **Comment preview** contains only the corrected scope and stop condition.
+   * Choose **Post proposal to** followed by the issue key once. This posts a visible Jira comment and may notify watchers. Select **Check posted handoff** and compare the ID and wording with the new comment in Jira. The count should increase by exactly one.
+4. **Verify readback.** Reopen the same issue in a new meeting. Choose **Check latest handoff**. The same ID must appear without adding a comment. On your own unassigned proposal, no acceptance time or acceptance button should appear. Stop here. A different person assigned to the issue must accept their own handoff. Reassignment invalidates the earlier proposal.
 
 ## Meeting desk with browser echo cancellation
 
@@ -33,11 +37,11 @@ The earlier direct sound-card mode has no browser echo cancellation. Use the des
 
 On the prepared Windows development machine, run `./scripts/start-vivic.ps1` from the repository root. Select an issue, expand **Connect Vivic Live**, enter the new sender code and choose **Connect live**. Wait for **Listening for Vivic commands**, then press Enter in the terminal. Keep the Jira tab visible. The default demonstration sends synthetic speech through local recognition. The Forge trigger accepts commands only. It cannot post a comment or accept work. Only the optional desk summary can return a fixed category. The signed-in page checks the issue on each question.
 
-Check **MOBL-71** for the blocker and owner, then disconnect and repeat with a fresh code on **MOBL-73**. Compare the answers with each issue's current fields. The standalone offline review kit has no live connection. The optional microphone mode requires consent from everyone present. Press Ctrl+C in the terminal to stop capture, then disconnect the page. Closing the page alone does not stop the local microphone.
+Check a readable issue with a visible blocker, then disconnect and repeat with a fresh code on a different issue. Choose issues from your own site. Compare the answers with each issue's current fields. The standalone offline review kit has no live connection. The optional microphone mode requires consent from everyone present. Press Ctrl+C in the terminal to stop capture, then disconnect the page. Closing the page alone does not stop the local microphone.
 
 ## Access and first run
 
-Use a disposable issue on your own development site.
+Use a disposable issue on the Jira site where the app was installed.
 
 After installation on a fresh site, open an issue from its project and check the meeting title and issue key. Verify the listed assignee and visible blockers against Jira, then repeat from the project page. Record the installed version, site, issue key and both outcomes. If the meeting action is missing, check the installed version and site permissions.
 
@@ -85,13 +89,13 @@ Select **VIVIC Relay** in Rovo. Ask “Who accepted the latest VIVIC Relay hando
 
 ## Issue panel and transcript import
 
-For the **project meeting window**, choose a work item in an empty session. Expand **Import a VIVIC meeting** and pick a single-session JSONL file. The two synthetic excerpts under outputs/relay-speech are suitable. The importer accepts up to 12,000 characters and 200 completed turns. It ignores assistant output and leaves past questions and playback commands inactive. A correction retires earlier proposals. Select turn 2 in David.jsonl to review the 5% plan. No comment is sent by importing or reviewing.
+For the **project meeting window**, choose a work item in an empty session. Expand **Import a VIVIC meeting** and pick a single-session JSONL file. Download [the five-turn sample](https://raw.githubusercontent.com/Bruce-Yii/vivic-relay/main/demo/release-decision.jsonl) as `release-decision.jsonl` or use the file in the public repository’s demo folder. The importer accepts up to 12,000 characters and 200 completed turns. It ignores assistant output and leaves past questions and playback commands inactive. A correction retires earlier proposals. Choose **Check this turn** on turn 2. The preview should include Android at 5%, iOS on hold and the 1% error stop condition. The earlier 25% plan should be superseded. No comment is sent by importing or reviewing.
 
 Ask **Hey Relay, what is blocking us?** and then **Who owns it?** within 30 seconds. The second question uses the same issue. The reply uses the current Jira user's visible links and assignment. Acknowledgments keep the context. A new statement or an unrelated question ends it. To ask after a missed wake word use the question buttons under **Jira evidence**. Do not read restricted details aloud to a mixed audience.
 
 For the **issue panel**, use the following pasted excerpt.
 
-1. Open the development installation of Context Card in a Jira issue. Choose **Review a meeting decision → Use meeting notes**.
+1. Open the Context Card panel on a test issue in the installed site. Choose **Review a meeting decision → Use meeting notes**.
 2. Paste the following four lines as one excerpt. Replace the platform or percentages to try another plan.
 
 ```text

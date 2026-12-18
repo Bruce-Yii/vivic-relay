@@ -50,7 +50,11 @@ For a desk check on Windows, run `node scripts/check-desk-controls.mjs` to gener
 
 ### Decoder load
 
-For two logical processors, you can also cache the optional [tiny.en model](https://huggingface.co/Systran/faster-whisper-tiny.en) with `hf download Systran/faster-whisper-tiny.en --cache-dir work/relay-hf` before starting the desk. The tested tiny.en snapshot was `0d3d19a32d3338f10357c0889762bd8d64bbdeba`. Keep base.en installed. Relay attempts the smaller decoder only for segments up to two seconds on one ASR thread. Only short playback controls, simple acknowledgments and follow-up questions can take this path. Other candidates are decoded again from the original audio with base.en. Missing local weights leave base.en in use. The live recognizer never downloads a model.
+For faster short-turn checks, you can also cache the optional [tiny.en model](https://huggingface.co/Systran/faster-whisper-tiny.en) with `hf download Systran/faster-whisper-tiny.en --cache-dir work/relay-hf` before starting the desk. The tested tiny.en snapshot was `0d3d19a32d3338f10357c0889762bd8d64bbdeba`. Keep base.en installed. With one ASR thread Relay attempts the smaller decoder for segments up to two seconds. Only short playback controls, simple acknowledgments and follow-up questions can take this path. Other candidates are decoded again from the original audio with base.en. Missing local weights leave base.en in use. The live recognizer never downloads a model.
+
+With multiple ASR threads the optional tiny.en model checks a suspected mixture in parallel after 480 ms of speech. Its only usable output is an English Yes or Yeah hint. For an interruption the 640 ms acoustic check must be undecided, followed by corroboration at 800 ms. A late result uses the same fixed audio prefix and expires after 1100 ms. The hint cannot replace the transcript, resume playback or post to Jira. Set `RELAY_SHORT_ASR=0` before starting to disable the optional model.
+
+Run `python scripts/check-stop-negatives.py --late-probe` to force a positive English hint on 620 non-command cases at four frame alignments. This isolates the new path. It cannot certify the separate keyword worker or final transcript review.
 
 Set `RELAY_SHORT_ASR=0` to compare with base.en alone. Set `RELAY_ASR_PROFILE=1` to report per-turn voice activity detection, decoding and overlap check times on standard error. These profile lines contain timings and sequence numbers only.
 

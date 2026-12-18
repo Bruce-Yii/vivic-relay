@@ -1,11 +1,11 @@
 # VIVIC Relay and Context Card for Jira
 
-> Codegeist 2026 · Production 2.12.0. VIVIC Relay checks meeting proposals against Jira,
+> Codegeist 2026 · Production 2.19.0. VIVIC Relay checks meeting proposals against Jira,
 > retires superseded plans and lets the assigned teammate accept a specific handoff.
 > Context Card remains the readiness review inside the issue.
 
 Start with [the read-only meeting walkthrough](RELAY-TEST.md). Use two accounts on a test issue to check
-the complete handoff. The assignee must be different from the person posting the proposal.
+the complete handoff. Only a different assignee can accept. A single reviewer can [check a proposal without accepting it](RELAY-TEST.md#one-person-verification).
 
 ## Status
 
@@ -17,7 +17,7 @@ the complete handoff. The assignee must be different from the person posting the
 | Rovo agent | Readiness and handoff questions tested in Rovo chat. Live checks covered two issues without a verified receipt. Acceptance with two accounts was simulated. |
 | Rovo skill + MCP module | Declared, deployed, manifest-tested. **Rovo Studio was not available on the test site, so the MCP path is unexercised** |
 | Vivic Live | A [local meeting desk](RELAY-TEST.md) accepts consented microphone input or audio replay. A recording mixing human and synthesized speech triggered live Jira reads on MOBL-71. Local duplex tests interrupted outgoing audio. Physical microphone and speaker verification is pending. |
-| Deployment | Production 2.12.0 verified on the demo site. An independent installation on a second site remains unverified. |
+| Deployment | Production 2.19.0 verified on the demo site. An independent installation on a second site remains unverified. |
 | Demo video | Earlier script covers Context Card. Relay recording is pending acceptance tests. |
 | Devpost submission | Working draft only. Not submitted. |
 

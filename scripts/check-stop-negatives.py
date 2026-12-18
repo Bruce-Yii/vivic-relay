@@ -67,7 +67,33 @@ def check(label, samples, expected):
         raise ValueError(f'{label}: expected {expected} clips, got {len(results)}')
     return sum(results)
 
+def check_late_probe():
+    """Force a positive English hint and vary the alignment of the input."""
+    from overlap_stop import possible_mixture, late_mixture
+    with zipfile.ZipFile(root/'work/mini_speech_commands.zip') as archive:
+        cases=[(f'{label}+yes/{i}',x) for label,i,x in competing(archive)]
+        for label in ('yes','left','no','up','right','down','go'):
+            cases.extend((f'{label}/{i}',np.pad(x,(6400,16000)))
+                         for i,x in enumerate(words(archive,label)))
+    cases.extend((f'playback/{i}',np.pad(x,(6400,16000)))
+                 for i,x in enumerate([*fixtures(),*summaries()]))
+    if len(cases)!=620:
+        raise ValueError('Expected 620 trials including 14 synthesized phrases and 6 replies')
+    alarms=[]
+    for shift in (0,80,160,240):
+        for label,x in cases:
+            a=(np.pad(x,(shift,0)).clip(-1,1)*32767).astype('<i2').astype('float32')/32768
+            start=next((i for i in range(0,len(a),320) if np.mean(a[i:i+320]**2)>.0001),None)
+            if start is None:raise ValueError('No speech in '+label)
+            if not possible_mixture(a[start:start+7680]):continue
+            if late_mixture(a[max(0,start-1920):start+12800]):
+                alarms.append((label,shift//16))
+    print('Forced English hint false triggers',len(alarms),'of',4*len(cases),alarms)
+    return bool(alarms)
+
 if __name__ == '__main__':
+    if '--late-probe' in sys.argv:
+        raise SystemExit(int(check_late_probe()))
     if '--competing' in sys.argv:
         with zipfile.ZipFile(root/'work/mini_speech_commands.zip') as archive:
             trials=list(competing(archive))

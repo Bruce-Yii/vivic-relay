@@ -1,0 +1,5 @@
+{"action":"input.transcript.done","data":{"text":"Release both platforms at 25%.","turn":"u1"}}
+{"action":"input.transcript.done","data":{"text":"Wait, Android only at 5%. Hold iOS. Pause if errors reach 1%.","turn":"u2"}}
+{"action":"input.transcript.done","data":{"text":"Who owns it?","turn":"u3"}}
+{"action":"input.transcript.done","data":{"text":"Sounds good.","turn":"u4"}}
+{"action":"input.transcript.done","data":{"text":"Stop.","turn":"u5"}}

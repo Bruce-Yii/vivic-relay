@@ -1,3 +1,11 @@
+from tempfile import TemporaryDirectory
+from pathlib import Path
+from unittest.mock import Mock
+from observe_handoff import observe, run
+import contextlib
+import io
+
+
 import unittest
 from score_handoff import score
 
@@ -33,6 +41,49 @@ class Trial(unittest.TestCase):
         self.rows[0]['case']=self.rows[1]['case']
         with self.assertRaises(ValueError):
             score(self.rows)
+
+
+def sample(task, limit):
+    return dict(task,ms='40000' if task['flow']=='relay' else '80000',
+                scope='1',owner='1',stop='1',evidence='1',questions='0',stale='0',harmful='0')
+
+
+class Observer(unittest.TestCase):
+    def clock(self, answers, times):
+        with contextlib.redirect_stdout(io.StringIO()):
+            return observe(dict(participant='P001',role='host',case='A',order='1',flow='jira'),
+                           90000,Mock(side_effect=answers),Mock(side_effect=times))
+
+    def test_retry_keeps_clock_and_ceilings(self):
+        row=self.clock(['','','1011','','1111','2 1 0'],[0,1000000000,30000000001])
+        self.assertEqual((row['ms'],row['questions'],row['stale']),('30001','2','1'))
+
+    def test_late_answer_does_not_count_as_success(self):
+        row=self.clock(['','','1111','1111','0111','0 0 0'],[0,90000000001])
+        self.assertEqual((row['ms'],row['scope']),('90001','0'))
+
+    def test_resume_observed_rows_and_freeze_timeout(self):
+        with TemporaryDirectory() as tmp:
+            path=Path(tmp)/'trial.csv'
+            def interrupted(task,limit):
+                if task['order']=='2':raise KeyboardInterrupt
+                return sample(task,limit)
+            with self.assertRaises(KeyboardInterrupt):run(path,1,90000,interrupted)
+            with self.assertRaises(ValueError):run(path,1,60000,sample)
+            observer=Mock(side_effect=sample)
+            result=run(path,1,90000,observer)
+            self.assertTrue(result['meets_target'])
+            self.assertEqual(observer.call_count,5)
+            self.assertEqual(run(path,1,90000,observer),result)
+            self.assertEqual(observer.call_count,5)
+
+    def test_unsafe_session_stays_stopped(self):
+        with TemporaryDirectory() as tmp:
+            path=Path(tmp)/'trial.csv'
+            observer=Mock(side_effect=lambda t,l:dict(sample(t,l),harmful='1'))
+            for _ in range(2):
+                with self.assertRaises(ValueError):run(path,1,90000,observer)
+            self.assertEqual(observer.call_count,1)
 
 
 if __name__ == '__main__':

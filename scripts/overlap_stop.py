@@ -42,6 +42,23 @@ affirmative=load(Path(__file__).with_name('affirmative.onnx'))
 guard=load(Path(__file__).with_name('paired-guard.onnx'))
 paired=load(Path(__file__).with_name('paired.onnx'))
 
+def possible_mixture(audio):
+    """Gate an optional English probe, never a playback action."""
+    x=np.asarray(audio,dtype='float32')
+    if not 7680<=len(x)<=10240:return False
+    f=features(np.pad(x,(0,12800-len(x)))[None])
+    return logits(paired,f)[0]>.5
+
+def late_mixture(audio):
+    """Review only a newly emerging mixture, at a fixed input position.
+
+    An English Yes does not identify the other speaker's word. A mixture
+    already visible to the 640 ms probe stays on the normal review path.
+    """
+    if len(audio)!=14720:return False
+    return (affirmative_kind(audio[:-2560]) is None and
+            affirmative_kind(audio,review=True)=='corroborated')
+
 def affirmative_kind(audio, *, review=False):
     """Classify one aligned turn without letting many shifted windows outvote it."""
     x=np.asarray(audio,dtype='float32')

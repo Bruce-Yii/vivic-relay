@@ -13,7 +13,7 @@ import numpy as np
 import websockets
 from faster_whisper import WhisperModel
 from faster_whisper.vad import get_speech_timestamps, VadOptions
-from overlap_stop import overlap_stop, affirmative_kind
+from overlap_stop import overlap_stop, affirmative_kind, possible_mixture, late_mixture
 from short_turn import decode_turn
 
 root = Path(__file__).resolve().parents[1] / "work"
@@ -32,7 +32,7 @@ def load_finalizer(name):
 
 finalizer = load_finalizer("base.en")
 short_model = None
-if threads == 1 and os.getenv("RELAY_SHORT_ASR", "1") == "1":
+if os.getenv("RELAY_SHORT_ASR", "1") == "1":
     try:
         short_model = load_finalizer("tiny.en")
     except (OSError, RuntimeError, ValueError):
@@ -46,7 +46,19 @@ def transcribe(decoder, audio):
 
 
 def decode(audio):
-    return decode_turn(audio, transcribe, finalizer, short_model)
+    return decode_turn(audio, transcribe, finalizer, short_model if threads==1 else None)
+
+
+def english_ack(samples):
+    # This probe can only request acoustic review. It never supplies the
+    # transcript, releases a hold or sends a command to Jira.
+    try:
+        segments,_=short_model.transcribe(samples,language='en',beam_size=1,
+                                          condition_on_previous_text=False,temperature=0)
+        text=' '.join(s.text.strip() for s in segments).strip()
+        return bool(re.fullmatch(r'(?:yes|yeah)[,.!?]*',text,re.I))
+    except (RuntimeError,ValueError):
+        return False
 
 
 def early_stop(samples):
@@ -85,6 +97,7 @@ async def session(ws):
     checked_ack = detected_ack = False
     ack_word = ""
     ack_reviewed = ack_released = False
+    english=None
     async for msg in ws:
         if not isinstance(msg, bytes):
             if msg != "EOS":
@@ -100,6 +113,21 @@ async def session(ws):
         frame = np.frombuffer(msg, "<i2").astype(np.float32) / 32768
         if onset is None and len(frame) and np.mean(frame * frame) > 0.0001:
             onset = total - len(msg)
+        if threads>1 and short_model is not None and onset is not None and not detected_ack and not control:
+            age=(total-onset)//32
+            if age==480 and not ack_word and english is None:
+                prefix=np.frombuffer(pcm[-480*32:],'<i2').astype(np.float32)/32768
+                if possible_mixture(prefix):
+                    samples=np.frombuffer(pcm[-600*32:],'<i2').astype(np.float32)/32768
+                    english=asyncio.create_task(asyncio.to_thread(english_ack,samples))
+            if english is not None and english.done() and 800<=age<=1100:
+                if english.result():
+                    end=onset+800*32-(total-len(pcm))
+                    sample=np.frombuffer(pcm[max(0,end-920*32):end],'<i2').astype(np.float32)/32768
+                    if late_mixture(sample):
+                        detected_ack=True
+                        print('overlap-stop',total//32,onset//32,flush=True)
+                english=None
         # On a constrained CPU leave partials to the main streaming decoder
         # and the dedicated keyword worker instead of decoding each onset twice.
         if threads > 1 and not probed and onset is not None and total-onset >= 640*32:
@@ -177,6 +205,8 @@ async def session(ws):
             if len(pcm) > 32000:
                 pcm = pcm[-16000:]
                 onset, probed = None, False
+                if english:english.cancel()
+                english=None
                 if fallback:
                     fallback.cancel()
                 fallback, control = None, ""
@@ -220,6 +250,8 @@ async def session(ws):
         if fallback:
             fallback.cancel()
         fallback, control = None, ""
+        if english:english.cancel()
+        english=None
         onset, probed = None, False
         seq += 1
 

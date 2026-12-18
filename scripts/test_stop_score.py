@@ -43,6 +43,24 @@ class PrefixTest(unittest.TestCase):
 
 
 class ReviewTest(unittest.TestCase):
+    def test_early_english_hint_requires_new_mixture_at_fixed_position(self):
+        audio=np.zeros(14720,dtype='float32')
+        for first,second,expected in [(None,'corroborated',True),
+                                      ('mixed','corroborated',False),
+                                      ('solo','corroborated',False),
+                                      (None,'mixed',False),(None,None,False)]:
+            with patch.object(review,'affirmative_kind',side_effect=[first,second]) as kind:
+                self.assertEqual(review.late_mixture(audio),expected)
+                self.assertEqual(len(kind.call_args_list[0].args[0]),12160)
+                if first is None:
+                    self.assertTrue(kind.call_args.kwargs['review'])
+        self.assertFalse(review.late_mixture(audio[:-1]))
+        self.assertFalse(review.late_mixture(np.pad(audio,(0,320))))
+
+    def test_english_hint_cannot_start_outside_probe_window(self):
+        for n in (0,7679,10241):
+            self.assertFalse(review.possible_mixture(np.zeros(n)))
+
     def test_review_requires_an_affirmative_transcript(self):
         with patch.object(review,'affirmative_kind',return_value='corroborated') as classify:
             for text in ('', 'go', 'yes deploy', 'yesterday', 'no'):

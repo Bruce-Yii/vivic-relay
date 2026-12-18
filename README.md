@@ -21,7 +21,7 @@ cd src/forge-app
 npm ci
 npm run verify
 cd ../..
-node --test scripts/vivic-desk.test.mjs scripts/vivic-floor.test.mjs
+node --test scripts/vivic-desk.test.mjs scripts/vivic-floor.test.mjs scripts/release-sample.test.mjs
 python scripts/test_check_overlap_stream.py
 python scripts/test_short_turn.py
 python scripts/test_score_handoff.py
@@ -39,4 +39,4 @@ Open **VIVIC Relay** in the project or **VIVIC Relay meeting** on an issue. Star
 
 ## Release status · 2026-12-18
 
-Codegeist 2026, Apps for Software Teams. Production 2.17.0 includes Relay. A test proposal posted through the meeting window on 2.15.0 was verified in Jira and read back again on 2.16.0 and 2.17.0. Both meeting entry points on the demo site passed the read-only correction check on 2.17.0. Independent installation and two-account acceptance still need live verification. [Voice mode](docs/RELAY-SPEECH-TEST.md) is experimental and needs separate local setup. No hosted installation, credentials, meeting recordings or private site configuration are included.
+Codegeist 2026, Apps for Software Teams. Production 2.19.0 includes Relay. A test proposal posted through the meeting window on 2.15.0 was verified in Jira and read back again on 2.16.0 and 2.17.0. Both meeting entry points on the demo site passed the read-only correction check on 2.18.0. On 2.19.0 we cancelled withdrawal in the issue panel and verified the same proposal in the meeting. Independent installation and two-account acceptance still need live verification. [Voice mode](docs/RELAY-SPEECH-TEST.md) is experimental and needs separate local setup. No hosted installation, credentials, meeting recordings or private site configuration are included.
