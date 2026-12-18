@@ -29,3 +29,15 @@ jobs:
       - run: python3 scripts/test_score_handoff.py
       - run: node src/forge-app/scripts/build-meeting.mjs --demo
       - run: cmp outputs/relay-room/VIVIC-Relay.html demo/VIVIC-Relay.html
+      - name: Verify offline review contents
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile
+          with ZipFile("demo/Relay-review.zip") as kit:
+              paths = list(map(Path, ["demo/START-HERE.html", "demo/VIVIC-Relay.html",
+                  "demo/release-decision.jsonl", "src/forge-app/resources/relay/LICENSE"]))
+              assert sorted(kit.namelist()) == sorted(p.name for p in paths)
+              for p in paths:
+                  assert kit.read(p.name) == p.read_bytes(), p
+          PY

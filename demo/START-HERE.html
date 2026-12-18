@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>VIVIC Relay · Review a release decision</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;padding:clamp(20px,5vw,64px);max-width:860px;font:17px/1.55 system-ui,sans-serif;color:#142b40;background:#f5f8fb}
+header{display:flex;justify-content:space-between;align-items:center;gap:1em;font-weight:700}
+small{color:#415b70;font-weight:500}h1{font-size:clamp(30px,5vw,48px);line-height:1.1;letter-spacing:-.035em;margin:.8em 0 .4em}
+section{background:white;border:1px solid #cddce7;border-radius:14px;padding:clamp(16px,3vw,28px);margin:24px 0}
+h2{font-size:21px;margin:0}li+li{margin-top:10px}ol{padding-left:1.25em}a{color:#054da7;text-underline-offset:3px}
+a.launch{display:inline-block;color:white;text-decoration:none;background:#084fa7;border-radius:8px;font-weight:650;padding:12px 18px}
+a:hover{text-decoration:underline}a:focus-visible{outline:3px solid #c35700;outline-offset:4px}
+strong{color:#006458}p:last-child{margin-bottom:0}
+</style>
+<header>VIVIC Relay <small>Offline review · Sample data</small></header>
+<main>
+<h1>Which plan reaches the engineer?</h1>
+<p>The meeting starts with <s>both platforms at 25%</s>. A teammate interrupts.
+Check that the proposal now says <strong>Android at 5%, iOS on hold</strong>.</p>
+<a class="launch" href="VIVIC-Relay.html" target="_blank" rel="noopener">Open the offline meeting ↗</a>
+<section>
+<h2>Check the correction</h2>
+<ol>
+<li>Choose <b>Try read-only example</b>, then <b>Interrupt with a correction</b>.</li>
+<li>Compare <b>What changed</b> with the proposal preview. Only the corrected plan should remain in the preview. DEMO-319 still blocks the release.</li>
+<li>Choose <b>Exit example</b>. To inspect the five original turns, expand <b>Import a VIVIC meeting</b> and select <b>release-decision.jsonl</b> from this folder.</li>
+</ol>
+</section>
+<section>
+<h2>Does acceptance carry over?</h2>
+<ol>
+<li>Reload the offline meeting. Choose <b>Check latest handoff</b>, then <b>Simulate acceptance as Sam</b>. Look for the time on comment 1.</li>
+<li>Enter “Wait, hold both platforms until QA signs off.” Choose <b>Add turn</b>, <b>Check this turn</b>, then <b>Simulate post</b>.</li>
+<li>Choose <b>Clear session</b> and <b>Check latest handoff</b>. Comment 2 should have <strong>no acceptance yet</strong>.</li>
+</ol>
+<p>People, issues and comments here are simulated. Reloading resets them. The meeting needs no microphone and cannot write to Jira.</p>
+</section>
+<h2>Ready to check Jira Cloud?</h2>
+<p>Use the distribution link in the competition entry. A site admin should see <b>Context Card for Jira</b> and review Jira read, write and app storage permissions. If you lack access, the offline exercises above still work.</p>
+<p>Already installed? Open <b>More actions → VIVIC Relay meeting</b> on an issue you can read. Repeat the read-only example and compare the blockers with your own issue links. A different assignee must personally accept a real proposal.</p>
+<p><a href="https://github.com/Bruce-Yii/vivic-relay/blob/main/src/forge-app/INSTALL.md">Installation guide</a> · <a href="https://github.com/Bruce-Yii/vivic-relay/blob/main/src/forge-app/RELAY-TEST.md#one-person-verification">One-person walkthrough</a> <small>(online)</small></p>
+</main>
+</html>

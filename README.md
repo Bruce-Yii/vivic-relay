@@ -6,6 +6,12 @@ Relay retires the old preview, shows the current Jira assignee and visible block
 
 [项目进度表 · 2026-12-19](ROADMAP.md) · [Install from the competition entry](src/forge-app/INSTALL.md) · [Jira walkthrough](src/forge-app/RELAY-TEST.md) · [Dependencies](THIRD_PARTY.md)
 
+## Review Relay
+
+* **Installing on Jira Cloud?** A site admin can use the distribution link in the competition entry. Look for **Context Card for Jira**. [Review permissions and first steps](src/forge-app/INSTALL.md). No Forge CLI is required.
+* **Already installed?** Open **VIVIC Relay** in the project or **More actions → VIVIC Relay meeting** on a work item. [Check the correction and read back a handoff on your own](src/forge-app/RELAY-TEST.md#one-person-verification).
+* **No Jira access?** [Download the offline review ZIP](https://github.com/Bruce-Yii/vivic-relay/raw/refs/heads/main/demo/Relay-review.zip), extract it and open **START-HERE.html**. It includes a sample meeting and a simulated handoff.
+
 ## Try the meeting without Jira
 
 [Watch the 62-second walkthrough](https://github.com/Bruce-Yii/vivic-relay/raw/refs/heads/main/demo/Relay-demo-v1.mp4) · [English subtitles](demo/Relay-en.srt)
@@ -31,7 +37,7 @@ python -m http.server 8080 --bind 127.0.0.1 --directory outputs/relay-room
 
 Open [the local room](http://127.0.0.1:8080/). Choose **Try read-only example**, then **Interrupt with a correction**. Compare the two plans under **What changed**. The preview should keep only the Android 5% proposal. The local room uses simulated data. It cannot prove Jira writes, identity or permissions. No microphone is required.
 
-## Test on a development site
+## Developers only — deploy your own copy
 
 Use your own disposable Jira project and a signed-in Forge CLI. In `src/forge-app`, run `forge register` to create your own copy and replace the placeholder app ID. Run `forge deploy -e development` and `forge install -e development`. Choose Jira and your test site. Keep the generated manifest ID local.
 
