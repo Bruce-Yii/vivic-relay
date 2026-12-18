@@ -5,6 +5,7 @@ import {spawnSync} from 'node:child_process';
 import {readFileSync} from 'node:fs';
 import {setTimeout as sleep} from 'node:timers/promises';
 import assert from 'node:assert/strict';
+import {setup} from './desk-fixture.mjs';
 const speech=spawnSync('powershell.exe',['-NoProfile','-NonInteractive','-Command',`
   $ErrorActionPreference='Stop'
   Add-Type -AssemblyName System.Speech
@@ -22,11 +23,12 @@ const speech=spawnSync('powershell.exe',['-NoProfile','-NonInteractive','-Comman
   }finally{$s.Dispose()}
 `],{windowsHide:true});
 assert.equal(speech.status,0,speech.stderr?.toString());
-const gap=process.argv[2];
+const recover=process.argv[2]==='--recover';
+const gap=recover?undefined:process.argv[2];
 if(gap!==undefined)assert.ok(['540','580'].includes(gap),'Expected a Stop gap of 540 or 580 ms');
 let bytes=readFileSync('work/desk-controls.wav');
 const offset=bytes.indexOf('data',36)+8; assert.ok(offset===44||offset===46);
-if(gap){
+if(gap||recover){
   // Keep the same question and Stop, including any quiet syllables inside
   // either phrase. Find the six phrases from their long synthesis pauses.
   const spans=[];
@@ -38,10 +40,28 @@ if(gap){
     spans.at(-1).end=pos+640;
   }
   assert.equal(spans.length,6,'Expected six distinct David phrases');
-  bytes=Buffer.concat([bytes.subarray(0,spans[0].end),Buffer.alloc(Number(gap)*32),
+  if(recover){
+    // A short nonverbal sound holds playback without a spoken Pause.
+    // Reuse the unchanged Resume and Stop utterances from the fixture.
+    const burst=Buffer.alloc(120*32);
+    for(let i=0;i<burst.length/2;i++)burst.writeInt16LE(Math.round(4200*Math.sin(i*.29)),i*2);
+    bytes=Buffer.concat([bytes.subarray(0,offset+4000*32),burst,Buffer.alloc(900*32),
+      bytes.subarray(spans[3].start,spans[3].end),Buffer.alloc(2200*32),
+      bytes.subarray(spans[5].start,spans[5].end),Buffer.alloc(2500*32)]);
+  }else bytes=Buffer.concat([bytes.subarray(0,spans[0].end),Buffer.alloc(Number(gap)*32),
     bytes.subarray(spans[5].start,spans[5].end+60*32),Buffer.alloc(3000*32)]);
 }
 const messages=[],commands=[];
+let outgoing;
+const audio=[];
+const desk=recover?setup({onPacket(packet){
+  if(typeof packet!=='string')outgoing=Buffer.from(packet);
+  else if(packet.startsWith('audio '))audio.push(packet);
+}}):null;
+if(desk){
+  desk.ui('consent').checked=true;
+  await desk.ui('start').onclick();
+}
 let stoppedAt;
 async function* frames(){
   const start=performance.now();
@@ -53,7 +73,14 @@ async function* frames(){
     // late, feed queued frames directly, retaining every sample.
     if(remaining>0)await sleep(remaining);
     lag.push(Math.max(0,performance.now()-due));
-    yield bytes.subarray(pos,pos+640);
+    const frame=bytes.subarray(pos,pos+640);
+    if(desk){
+      outgoing=null;
+      desk.frame(new Int16Array(frame.buffer.slice(frame.byteOffset,frame.byteOffset+640)));
+      desk.advance(.02);
+      assert.deepEqual(outgoing,frame);
+      yield outgoing;
+    }else yield frame;
   }
   const end=lag.at(-1);
   lag.sort((a,b)=>a-b);
@@ -62,7 +89,17 @@ async function* frames(){
     max:Math.round(lag.at(-1)),end:Math.round(end)
   });
 }
-globalThis.probeDesk={input:frames(),notify:m=>messages.push(m),end(){}};
+globalThis.probeDesk={input:frames(),notify(m){
+  messages.push(m);
+  const before=audio.length;
+  desk?.receive(m);
+  if(desk && m.continueHeld){
+    assert.deepEqual(audio.slice(0,before).map(p=>p.split(' ')[1]),['playing','paused']);
+    assert.equal(audio.length,before+1);
+    assert.match(audio[before],/^audio resumed \d+$/);
+    assert.ok(Number(audio[before].split(' ')[2])>=m.throughMs);
+  }
+},end(){}};
 globalThis.probeLink={send(cmd,cue){
   commands.push(cmd);
   if(cmd==='stop')stoppedAt=messages.length;
@@ -84,7 +121,14 @@ await sleep(100); // Also observe callbacks still pending when the stream drains
 assert.ok(Number.isInteger(stoppedAt),'missing stop command');
 assert.ok(!messages.slice(stoppedAt).some(m=>m.clip),'late reply after stop');
 console.error(messages.filter(m=>m.text||m.clip),commands);
-if(gap){
+if(recover){
+  console.error('Virtual playback',audio);
+  assert.deepEqual(commands,['blockers','stop']);
+  assert.deepEqual(audio.map(p=>p.split(' ')[1]),['playing','paused','resumed','paused','cancelled']);
+  assert.equal(messages.filter(m=>m.continueHeld).length,1);
+  assert.equal(desk.offsets.length,2);
+  assert.ok(desk.offsets[1]>0);
+}else if(gap){
   assert.deepEqual(commands,['stop']);
   assert.deepEqual(messages.filter(m=>m.clip),[]);
   assert.deepEqual(messages.filter(m=>m.text).map(m=>m.label),['Question cancelled','control']);

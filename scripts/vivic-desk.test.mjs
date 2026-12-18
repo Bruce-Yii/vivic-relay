@@ -396,7 +396,7 @@ test('a missing final explains the expired hold without playing stale speech',as
   await flush();
   f.advance(.3);
   for(let i=0;i<5;i++)f.frame();
-  assert.match(f.ui('playback').textContent,/Listening/);
+  assert.match(f.ui('playback').textContent,/Resume.*Stop/);
   for(let i=0;i<170;i++)f.frame(new Int16Array(320));
   assert.match(f.ui('playback').textContent,/Ask again/);
   f.receive({resume:true,throughMs:3500});
@@ -450,6 +450,68 @@ async function quietHold(){
   assert.equal(button.hidden,false);
   return {f,button,act:button.onclick};
 }
+
+test('a spoken resume can release an acoustic hold exactly once',async()=>{
+  const {f,button}=await quietHold();
+  const before=f.packets.length;
+  const request={continueHeld:true,fromMs:300,throughMs:800};
+  f.receive(request);
+  f.receive(request);
+  assert.deepEqual(f.offsets,[0,.375]);
+  assert.equal(button.hidden,true);
+  assert.deepEqual(f.packets.slice(before),['audio resumed 900']);
+  for(let i=0;i<5;i++)f.frame();
+  for(let i=0;i<40;i++)f.frame(new Int16Array(320));
+  f.receive(request);
+  assert.deepEqual(f.offsets,[0,.375]);
+});
+
+test('spoken recovery rejects an old, invalid, interrupted or cancelled request',async()=>{
+  for(const change of [f=>f.frame(),f=>f.receive({paused:true,throughMs:900}),
+    f=>f.ui('mute').onclick(),f=>f.ui('stopReply').onclick(),f=>f.receive({cancel:true}),
+    f=>f.ui('end').onclick(),f=>f.advance(10),f=>f.receive({clip:'person'})]){
+    const {f}=await quietHold();
+    for(const [fromMs,throughMs] of [[0,800],[800,800],[300,920],[undefined,800],[300,undefined]]){
+      f.receive({continueHeld:true,fromMs,throughMs});
+    }
+    change(f);
+    f.receive({continueHeld:true,fromMs:300,throughMs:800});
+    assert.deepEqual(f.offsets,[0]);
+  }
+});
+
+test('a final from before mute cannot restart a held reply on either side of unmute',async()=>{
+  const {f}=await quietHold();
+  const late=[{continueHeld:true,fromMs:300,throughMs:800},{resume:true,throughMs:800},
+    {softResume:true,throughMs:800}];
+  f.ui('mute').onclick();
+  for(const m of late)f.receive(m);
+  f.ui('mute').onclick();
+  for(let i=0;i<40;i++)f.frame(new Int16Array(320));
+  for(const m of late)f.receive(m);
+  assert.deepEqual(f.offsets,[0]);
+  f.receive({continueHeld:true,fromMs:1000,throughMs:1500});
+  assert.deepEqual(f.offsets,[0,.375]);
+});
+
+test('explicit pause survives a resume crossing mute until a fresh spoken command',async()=>{
+  for(const duringMute of [true,false]){
+    const {f}=await quietHold();
+    f.receive({paused:true,throughMs:900});
+    f.ui('mute').onclick();
+    const old={paused:false,fromMs:600,throughMs:900};
+    if(duringMute)f.receive(old);
+    f.frame();
+    f.ui('mute').onclick();
+    for(let i=0;i<40;i++)f.frame(new Int16Array(320));
+    if(!duringMute)f.receive(old);
+    f.receive({resume:true,throughMs:1500});
+    f.receive({continueHeld:true,fromMs:800,throughMs:1500});
+    assert.deepEqual(f.offsets,[0]);
+    f.receive({continueHeld:true,fromMs:1000,throughMs:1500});
+    assert.deepEqual(f.offsets,[0,.375]);
+  }
+});
 
 test('manual recovery plays exactly the held suffix once and sends no Jira command',async()=>{
   const {f,button,act}=await quietHold();

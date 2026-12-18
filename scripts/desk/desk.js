@@ -5,6 +5,7 @@ let ctx,stream,node,closed=false,ready=false,busy=false,muted=false,frames=0,tur
 let lastForegroundMs=0,weakTail=false;
 let ambient=[],ambientSince=null,ambientEnd=0;
 let reply,hot=0,strong=0,quiet=0,near=false,paused=false;
+let lastUnmute=null,awaitingResume=false;
 const clips=new Map();
 const continueButton=$('continueReply');
 function canContinue(){
@@ -32,7 +33,7 @@ function showHold(){
   }
   $('playback').textContent=paused
     ?'Jira summary paused · Say “Resume” to continue'
-    :'Jira summary on hold · Listening for your next words';
+    :'Jira summary on hold · Say “Resume” to continue or “Stop” to discard';
 }
 function report(phase){
   updateContinue();
@@ -63,6 +64,7 @@ function pauseReply(){
   reply.frames.length=0;
   reply.offset+=ctx.currentTime-reply.start;
   reply.interruptedLocally=true;
+  reply.heldAt=frames*20;
   reply.source=null;
   src.stop();
   report('paused');
@@ -345,11 +347,32 @@ ws.onmessage=({data})=>{
   // Cancel the old answer even if a later speaker has already taken the
   // floor. Only a final covering that speech may release the next answer.
   if(event.cancel||event.turnEnded){
-    paused=false;
+    paused=awaitingResume=false;
     if(current){near=false;hot=strong=quiet=0;}
   }
   if(event.cancel)cancelReply();
-  if(typeof event.paused==='boolean'){
+  // The sender has no mute state. If its explicit resume crossed mute,
+  // it now considers playback active and sends the next Resume as continueHeld.
+  const fresh=!muted && (lastUnmute===null || (Number.isFinite(event.fromMs) &&
+    event.fromMs>=lastUnmute && event.fromMs<event.throughMs && event.throughMs<=frames*20));
+  if(event.continueHeld && paused && awaitingResume && fresh && current && quiet>=6){
+    event.continueHeld=false;
+    event.paused=false;
+  }
+  if(event.continueHeld){
+    const ok=near && !paused && !muted && !closed && current && quiet>=6 &&
+      reply?.interruptedLocally && !reply.source && ctx.currentTime-reply.received<=9 &&
+      Number.isFinite(event.fromMs) && event.fromMs>=reply.heldAt && event.fromMs<event.throughMs;
+    if(ok){
+      near=false;hot=strong=0;
+      playReply();
+    }else event.label='Playback unchanged';
+  }
+  if(event.paused===false && !fresh){
+    awaitingResume=paused;
+    event.label='Playback unchanged';
+  }else if(typeof event.paused==='boolean'){
+    awaitingResume=false;
     paused=event.paused;
     if(paused){
       if(reply?.source)pauseReply();
@@ -368,10 +391,11 @@ ws.onmessage=({data})=>{
   // ended. Never release a provisional result or speech still in progress.
   const settledBackground=ambientSince!==null && quiet>=6 && Number.isFinite(event.throughMs) &&
     event.throughMs>=ambientSince+120 && event.throughMs<lastForegroundMs;
-  if(event.resume && (current||settledTail||settledBackground)){near=false;hot=strong=0;playReply();}
+  const listening=!muted && (!reply?.unmutedAt || event.throughMs>reply.unmutedAt);
+  if(event.resume && listening && (current||settledTail||settledBackground)){near=false;hot=strong=0;playReply();}
   // A provisional acknowledgment can only release a speculative pause.
   // Keep explicit Pause, a newer foreground voice and a cancelled source intact.
-  if(event.softResume && current && near && quiet>=6 && !paused && reply && !reply.source){
+  if(event.softResume && listening && current && near && quiet>=6 && !paused && reply && !reply.source){
     near=false;hot=strong=0;playReply();
   }
   if(event.clip)void summary(event.clip);
@@ -467,9 +491,13 @@ $('audio').onchange=()=>{
 $('play').onclick=()=>{const f=$('audio').files[0];if(f)void begin(f);};
 $('mute').onclick=()=>{
   muted=!muted;
+  if(!muted)lastUnmute=frames*20;
   if(muted){
     hot=strong=quiet=0;
     if(reply){reply.frames.length=0;reply.fricatives=0;}
+  }else if(reply && !reply.source){
+    reply.unmutedAt=frames*20;
+    reply.heldAt=frames*20;
   }
   stream.getAudioTracks()[0].enabled=!muted;
   $('title').textContent=muted?'Muted':'Listening';

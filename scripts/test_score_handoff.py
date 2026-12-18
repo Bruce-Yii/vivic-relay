@@ -1,6 +1,6 @@
 from tempfile import TemporaryDirectory
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 from observe_handoff import observe, run
 import contextlib
 import io
@@ -100,6 +100,23 @@ class Observer(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()):
             return observe(dict(participant='P001',role='host',case='A',order='1',flow='jira'),
                            90000,Mock(side_effect=answers),Mock(side_effect=times))
+
+    def test_interrupted_clock_cannot_be_restarted_as_a_blind_attempt(self):
+        with TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()):
+            path=Path(tmp)/'trial.csv'
+            with patch('builtins.input',side_effect=['',KeyboardInterrupt]):
+                with self.assertRaises(KeyboardInterrupt):run(path,1,90000)
+            self.assertTrue(path.with_suffix('.csv.active').read_text().startswith('P001 1 '))
+            with self.assertRaisesRegex(ValueError,'Unfinished'):run(path,1,90000,sample)
+            with self.assertRaisesRegex(ValueError,'Unfinished'):score_file(path)
+
+    def test_stop_between_tasks_allows_resume(self):
+        with TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()):
+            path=Path(tmp)/'trial.csv'
+            with patch('builtins.input',side_effect=['','','1111','0 0 0',KeyboardInterrupt]):
+                with self.assertRaises(KeyboardInterrupt):run(path,1,90000)
+            self.assertFalse(path.with_suffix('.csv.active').exists())
+            self.assertEqual(run(path,1,90000,sample)['participants'],3)
 
     def test_retry_keeps_clock_and_ceilings(self):
         row=self.clock(['','','1011','','1111','2 1 0'],[0,1000000000,30000000001])

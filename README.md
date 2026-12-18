@@ -4,17 +4,17 @@ A release lead says “Both platforms at 25%.” Someone interrupts with “Wait
 
 Relay retires the old preview, shows the current Jira assignee and visible blockers, and asks a human to confirm the comment. The assigned teammate can acknowledge that specific version. A later correction or changed evidence calls for review. Nothing here deploys software or changes the assignee.
 
-[项目进度表 · 2026-12-19](ROADMAP.md) · [Install from the competition entry](src/forge-app/INSTALL.md) · [Jira walkthrough](src/forge-app/RELAY-TEST.md) · [Dependencies](THIRD_PARTY.md)
+[项目进度表 · 2026-12-19](ROADMAP.md) · [Jira installation guide](src/forge-app/INSTALL.md) · [Jira walkthrough](src/forge-app/RELAY-TEST.md) · [Dependencies](THIRD_PARTY.md)
 
 ## Review Relay
 
-* **Installing on Jira Cloud?** A site admin can use the distribution link in the competition entry. Look for **Context Card for Jira**. [Review permissions and first steps](src/forge-app/INSTALL.md). No Forge CLI is required.
+* **Installing on Jira Cloud?** The competition entry is still a draft. Installation requires a site admin and the private distribution link. Look for **Context Card for Jira**. [Review permissions and first steps](src/forge-app/INSTALL.md). No Forge CLI is required.
 * **Already installed?** Open **VIVIC Relay** in the project or **More actions → VIVIC Relay meeting** on a work item. [Check the correction and read back a handoff on your own](src/forge-app/RELAY-TEST.md#one-person-verification).
 * **No Jira access?** [Download the offline review ZIP](https://github.com/Bruce-Yii/vivic-relay/raw/refs/heads/main/demo/Relay-review.zip), extract it and open **START-HERE.html**. It includes a sample meeting and a simulated handoff.
 
 ## Try the meeting without Jira
 
-[Watch the 62-second walkthrough](https://github.com/Bruce-Yii/vivic-relay/raw/refs/heads/main/demo/Relay-demo-v1.mp4) · [English subtitles](demo/Relay-en.srt)
+[Watch the 62-second simulation (first cut)](https://github.com/Bruce-Yii/vivic-relay/raw/refs/heads/main/demo/Relay-demo-v1.mp4) · [English subtitles](demo/Relay-en.srt)
 
 This first cut uses the local UI, sample issues and synthesized voices. The handoff example is a separate simulation. The Jira installation walkthrough above covers live issue checks.
 

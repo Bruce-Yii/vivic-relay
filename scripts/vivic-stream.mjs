@@ -211,13 +211,19 @@ try{
         // A late or repeated playback control is never a proposal revision.
         const intent=fastControl?.(e.data.text,{speaking:true,paused:true,runningDelegations:0,autoEndCall:false});
         if(intent==='pause_output'||intent==='resume_output'){
-          if(!pendingReply||interrupted||superseded()||elapsed()>=replyUntil||
-             (intent==='resume_output'&&!paused)){
+          if(!pendingReply||interrupted||superseded()||elapsed()>=replyUntil){
             desk.notify({text:e.data.text,label:'Playback unchanged'});
             return;
           }
+          // Only the browser knows about a local acoustic hold. Ask it to
+          // validate this utterance against its actual interrupted source.
+          if(intent==='resume_output'&&!paused){
+            desk.notify({continueHeld:true,fromMs:finalStart,throughMs:finalEnd,
+              text:e.data.text,label:'Resume requested'});
+            return;
+          }
           paused=intent==='pause_output';
-          desk.notify({paused,throughMs:finalEnd,text:e.data.text,label:paused?'Playback paused':'Resume requested'});
+          desk.notify({paused,fromMs:finalStart,throughMs:finalEnd,text:e.data.text,label:paused?'Playback paused':'Resume requested'});
           return;
         }
       }

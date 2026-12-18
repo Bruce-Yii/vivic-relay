@@ -49,6 +49,8 @@ def validate_task(row, task, timeout):
 
 def score_file(path):
     path=Path(path)
+    if path.with_suffix(path.suffix+'.active').exists():
+        raise ValueError('Unfinished timed task. Do not score an interrupted session.')
     with path.open(encoding='utf-8-sig', newline='') as f:
         reader=csv.DictReader(f)
         if reader.fieldnames not in (FIELDS,LEGACY_FIELDS):

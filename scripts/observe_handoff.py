@@ -7,12 +7,14 @@ from pathlib import Path
 from score_handoff import FIELDS, LEGACY_FIELDS, schedule, score_file, validate_task
 
 
-def observe(task, limit, ask=input, now=time.monotonic_ns):
+def observe(task, limit, ask=None, now=time.monotonic_ns, on_start=None):
+    if ask is None:ask=input
     print('Timeout (seconds)',limit/1000)
     print('Observer only:', *(task[k] for k in ('participant','role','order','case','flow')))
     ask('Press Enter when the participant opens the task. ')
     attempts=[]
     start=now()
+    if on_start:on_start()
     while True:
         ask('Press Enter at the end of an answer or at timeout. ')
         elapsed=max(1,(now()-start+999999)//1000000)
@@ -39,6 +41,9 @@ def run(path,groups,limit,record=observe):
     if groups<1:raise ValueError('Need at least one group')
     # Store a random session seed separately so resuming cannot change assignments.
     plan=path.with_suffix(path.suffix+'.plan')
+    active=path.with_suffix(path.suffix+'.active')
+    if active.exists():
+        raise ValueError('Unfinished timed task. Preserve the interrupted session and use a new file with fresh participants.')
     if not plan.exists():
         if path.exists():raise ValueError('Existing observations lack a plan. Use a new path.')
         with plan.open('x',encoding='utf8') as out:
@@ -61,13 +66,20 @@ def run(path,groups,limit,record=observe):
         validate_task(row, task, timeout)
         if row['harmful']=='1':raise ValueError('Unsafe action recorded. Stop and investigate.')
     for task in tasks[len(rows):]:
-        row=record(task,limit)
+        if record is observe:
+            def mark_started():
+                with active.open('x',encoding='utf8') as out:
+                    print(task['participant'],task['order'],task['case'],task['flow'],file=out)
+            row=observe(task,limit,on_start=mark_started)
+        else:
+            row=record(task,limit)
         if fields==LEGACY_FIELDS:
             row={k:v for k,v in row.items() if k!='attempts'}
         if set(row)!=set(fields):raise ValueError('Missing observation fields')
         validate_task(row, task, timeout)
         with path.open('a',encoding='utf8',newline='') as out:
             csv.DictWriter(out,fields).writerow(row)
+        if record is observe:active.unlink()
         rows.append(row)
         if row['harmful']=='1':raise ValueError('Unsafe action recorded. Stop and investigate.')
     return score_file(path)
