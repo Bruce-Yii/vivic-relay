@@ -1,12 +1,11 @@
 """Additional speaker-disjoint smoke test. Report errors, do not tune on this set."""
 import hashlib, io, runpy, sys, re
-from statistics import median
 from pathlib import Path
 import numpy as np
 from stop_score import detect
 from overlap_stop import overlap_stop
 if __name__=='__main__' and '--combined' in sys.argv:
-    from overlap_metrics import passes_replay, nearest_rank
+    from overlap_metrics import passes_replay, replay_summary
     if set(sys.argv[1:])-{'--combined','--trace'}:
         raise SystemExit('Use --combined with optional --trace')
     trace=['--trace'] if '--trace' in sys.argv else []
@@ -14,9 +13,7 @@ if __name__=='__main__' and '--combined' in sys.argv:
     for group in ('--extra','--reserved'):
         sys.argv=[__file__,group,'--stream',*trace]
         cohorts.append(runpy.run_path(__file__,run_name='__main__')['report']['stats'])
-    samples=[ms for cohort in cohorts for ms in cohort['latencies']]
-    print('combined hits',len(samples),'/ 21, median ms',median(samples) if samples else None,
-          'p95 ms',nearest_rank(samples,95))
+    print(replay_summary(*cohorts))
     raise SystemExit(0 if passes_replay(*cohorts) else 1)
 data=runpy.run_path(str(Path(__file__).with_name('check-stream-overlap.py')))
 z,word=data['z'],data['word']

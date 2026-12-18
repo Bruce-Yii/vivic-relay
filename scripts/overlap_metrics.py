@@ -9,6 +9,19 @@ def passes_replay(*cohorts):
     values = [v for s in cohorts for v in s['latencies']]
     return bool(values) and median(values) <= 500 and nearest_rank(values, 95) <= 900
 
+def replay_summary(*cohorts):
+    """Report first-hit latency with the full denominator and gate verdict."""
+    values=[v for s in cohorts for v in s['latencies']]
+    missed=sum(len(s['missed']) for s in cohorts)
+    total=len(values)+missed
+    return (f"combined gate {'PASS' if passes_replay(*cohorts) else 'FAIL'} "
+            f"hits {len(values)} / {total} missed {missed} "
+            f"false positives {sum(len(s['false_hits']) for s in cohorts)} "
+            f"duplicates {sum(s['duplicates'] for s in cohorts)} "
+            f"premature {sum(len(s['premature']) for s in cohorts)} "
+            f"first hits only: median ms {median(values) if values else None} "
+            f"p95 ms {nearest_rank(values,95)}")
+
 def nearest_rank(values, percentile):
     """Nearest-rank percentile over a sample, or None when the sample is empty."""
     ordered = sorted(values)

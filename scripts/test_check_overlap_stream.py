@@ -11,6 +11,16 @@ def action(case, offset_ms, case_ms=3000, onset_ms=400, kind='keyword'):
 
 
 class NearestRankTest(unittest.TestCase):
+    def test_summary_reports_failure_even_with_fast_hits(self):
+        from overlap_metrics import replay_summary
+        a=holdout_stats([action(i,320) for i in range(13)],15)
+        b=holdout_stats([action(i,420) for i in range(6)],6)
+        text=replay_summary(a,b)
+        self.assertIn("gate FAIL hits 19 / 21 missed 2",text)
+        self.assertIn("first hits only: median ms 320 p95 ms 420",text)
+        self.assertIn("gate PASS hits 6 / 6",replay_summary(b))
+        self.assertIn("gate FAIL hits 0 / 6 missed 6",replay_summary(holdout_stats([],6)))
+
     def test_empty_sample_is_none(self):
         self.assertIsNone(nearest_rank([], 95))
 
