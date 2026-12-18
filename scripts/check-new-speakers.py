@@ -62,7 +62,7 @@ def equal_rms_pair(x, y):
     return a * gain, b * gain
 
 
-def cases(*, negatives=False, equal_rms=False, audit=False, remaining_yes=False):
+def cases(*, negatives=False, equal_rms=False, audit=False, remaining_yes=False, retakes=False):
     with ARCHIVE.open('rb') as source:
         if hashlib.file_digest(source, 'sha256').hexdigest() != SHA:
             raise ValueError('Unexpected Speech Commands test archive')
@@ -74,6 +74,7 @@ def cases(*, negatives=False, equal_rms=False, audit=False, remaining_yes=False)
                 fingerprints.add(load(mini.read(name))[1])
     labels = ('stop','yes',*COMPETING) if negatives or remaining_yes else ('stop','yes')
     candidates = {label: {} for label in labels}
+    recordings = {}
     with tarfile.open(ARCHIVE, 'r|gz') as source:
         for member in source:
             label = Path(member.name).parent.name
@@ -86,11 +87,19 @@ def cases(*, negatives=False, equal_rms=False, audit=False, remaining_yes=False)
             if digest in fingerprints:
                 continue
             fingerprints.add(digest)
+            if retakes:
+                recordings.setdefault((label,speaker),[]).append((member.name,x))
             # Select one recording per speaker without looking at recognition.
             items = candidates[label]
             if speaker not in items or member.name < items[speaker][0]:
                 items[speaker] = (member.name, x)
 
+    def word(samples):
+        x = samples.astype(float)
+        x *= .6/np.max(abs(x))
+        return x[np.flatnonzero(abs(x)>.03)[0]:]
+
+    alternatives = []
     def take(label, other, count=PAIRS):
         pool = candidates[label]
         keys = sorted(pool.keys()-seen, key=lambda k: (k in candidates[other], k))[:count]
@@ -98,12 +107,16 @@ def cases(*, negatives=False, equal_rms=False, audit=False, remaining_yes=False)
             raise ValueError('Not enough new speakers')
         seen.update(keys)
         for key in keys:
-            x = pool[key][1].astype(float)
-            x *= .6/np.max(abs(x))
-            yield x[np.flatnonzero(abs(x)>.03)[0]:]
+            if retakes:
+                items = sorted(recordings[label,key],key=lambda item:item[0])
+                assert items[0][0] == pool[key][0]
+                alternatives.append([word(x) for _,x in items[1:]])
+            yield word(pool[key][1])
 
     targets = list(take('stop', 'yes'))
     answers = list(take('yes', 'stop'))
+    if retakes:
+        return targets,answers,alternatives[:PAIRS],alternatives[PAIRS:]
     if audit:
         audit_endings(targets, answers)
     if negatives or remaining_yes:
@@ -126,6 +139,38 @@ def cases(*, negatives=False, equal_rms=False, audit=False, remaining_yes=False)
         a[6400:6400+len(x)] += x
         mixed.append(a)
     return mixed + controls
+
+
+def check_retakes():
+    """Change one recording at a time, keeping the speaker and onset fixed."""
+    from stop_score import detect
+    targets,answers,more_stop,more_yes = cases(retakes=True)
+    failed=False
+    for label,groups in [('Stop',more_stop),('Yes',more_yes),('Yes alone',more_yes)]:
+        count=hits=duplicates=0
+        errors=[]
+        for i,group in enumerate(groups):
+            for j,clip in enumerate(group,1):
+                x=clip if label=='Stop' else targets[i]
+                y=answers[i] if label=='Stop' else clip
+                a=np.zeros(48000)
+                t=6400-(i%5+1)*800
+                a[t:t+len(y)]=y
+                if label!='Yes alone':
+                    a[6400:6400+len(x)]+=x
+                pcm=(a.clip(-1,1)*32767).astype('<i2')
+                events=list(detect(io.BytesIO(pcm.tobytes())))
+                count+=1
+                hits+=bool(events)
+                duplicates+=len(events)>1
+                expected=0 if label=='Yes alone' else 1
+                if len(events)!=expected or (events and events[0]<400):
+                    errors.append((i,j,events))
+        if not count:
+            raise ValueError('No alternate recordings')
+        print(label,'triggered',hits,'of',count,'duplicates',duplicates,'errors',errors,flush=True)
+        failed |= bool(errors)
+    return failed
 
 
 def check_negatives():
@@ -213,6 +258,8 @@ def check_resume_guard():
 
 
 if __name__ == '__main__':
+    if sys.argv[1:]==['--retakes']:
+        raise SystemExit(int(check_retakes()))
     if sys.argv[1:]==['--guard-resume']:
         raise SystemExit(int(check_resume_guard()))
     if sys.argv[1:]==['--ack-release']:

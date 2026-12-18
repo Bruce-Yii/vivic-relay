@@ -112,3 +112,9 @@ foreach ($mode in '--base','--extra','--validation','--challenge') {
 ```
 
 Each mode plays six decoded replies through three simulated delay and gain patterns. The last three modes add noise. The challenge patterns were added after tuning. Count the shared echo-only controls once. The three recorded and two synthesized Stop samples repeat across conditions. The test fails on an echo-only pause, a pause before the interruption, or no pause by 500 ms. It measures input samples through the first virtual playback stop. Frame processing time is reported separately. On the development machine the worst run had a 2.45 ms frame P95 and an individual frame reached 39.56 ms, exceeding the 20 ms input interval. This test does not measure acoustic tails, browser AEC, semantic cancellation or live speaker diversity.
+
+## Alternate recordings from the same speakers
+
+Run `python scripts/check-new-speakers.py --retakes` with both Speech Commands archives. Keep the original 24 speaker pairs, onset offsets and equal peaks. After excluding training speakers and duplicate audio, sort recordings by filename. Leave the first take in the original test. Swap only the Stop recording, then only the Yes recording, then play each alternate Yes alone. Error tuples give the zero-based pair index, alternate number starting at one and event times in milliseconds from clip start. Stop begins at 400 ms. A miss, early trigger, duplicate or isolated Yes trigger fails the command.
+
+This is a keyword regression check on familiar voices. It does not run the desk or measure acoustic playback. The first run exposed one false trigger on 45 alternate Yes clips. Checking the two word detectors on the fallback path removed that trigger. Detection held at 47/57 with a different Stop and 40/45 with a different Yes. Three successful detections took an additional 80 ms. The command still fails on 15 mixed clips.

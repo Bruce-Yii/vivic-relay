@@ -50,10 +50,17 @@ class PrefixTest(unittest.TestCase):
         self.assertEqual(replay([2,6,0,0,0],audio)[0],[560])
 
     def test_prefix_votes_require_independent_support(self):
-        for scores,expected in [([.3,.4],0),([.5,.8,.99],2),([.6,.95,.85,.96],4),
-                                ([.6,.95,.85,.80],0),([.99,.99,.99,.99],7)]:
+        for scores,expected in [([.3,.4],0),([.5,.8,.99],2),([.6,.95,.85,.96,.4],4),
+                                ([.6,.95,.85,.80],0),([.99]*5,7)]:
             with patch.object(worker,'probability',side_effect=scores):
                 self.assertEqual(worker.mixed_prefix(np.zeros(12800),640),expected)
+
+    def test_two_word_rejections_veto_only_the_fallback(self):
+        for scores,expected in [([.83,.97,.88,.95,.04,.02],0),
+                                ([.83,.97,.88,.95,.04,.25],4),
+                                ([.99,.99,.99,.99,.04,.02],3)]:
+            with patch.object(worker,'probability',side_effect=scores):
+                self.assertEqual(worker.mixed_prefix(np.zeros(12800),720),expected)
 
     def test_early_resume_requires_quiet_and_consensus(self):
         signal=np.full(10240,.1,dtype='float32')

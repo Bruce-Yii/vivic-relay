@@ -72,7 +72,12 @@ def mixed_prefix(buf,age):
         if (age==480 and p>.80 and probability(affirmative,x)>.90
                 and earlier_prefix_matches(window)):
             votes|=EARLY_CONSENSUS
-    if r>.80 and g>.50 and p>.90 and probability(affirmative,x)>.90:votes|=4
+    if r>.80 and g>.50 and p>.90 and probability(affirmative,x)>.90:
+        # A sustained Yes can look like overlapping voices on adjacent
+        # prefixes. Veto this fallback if both word detectors reject Stop.
+        # Keep independent high-confidence paths and their timing intact.
+        if probability(mixed,x)>=.10 or probability(streaming,x)>=.10:
+            votes|=4
     return votes
 
 def uncertain_overlap(buf):
