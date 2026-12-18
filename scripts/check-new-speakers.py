@@ -90,6 +90,8 @@ def check_competing_stream(*, late_only=False):
             return list(stop_score.detect(io.BytesIO(pcm)))
 
     verify_archive()
+    with zipfile.ZipFile(WORK/'mini_speech_commands.zip') as mini:
+        training_pool={identify(name) for name in mini.namelist() if name.endswith('.wav')}
     bank={label:{} for label in ('yes',*COMPETING)}
     with tarfile.open(ARCHIVE,'r|gz') as source:
         for member in source:
@@ -102,6 +104,8 @@ def check_competing_stream(*, late_only=False):
     partners=list(bank.pop('yes').items())
     count=0
     alarms=[]
+    separated=0
+    separated_alarms=[]
     for label,words in bank.items():
         for speaker,x in words.items():
             j=(count+11)%len(partners)
@@ -116,10 +120,15 @@ def check_competing_stream(*, late_only=False):
             hits=replay(pcm)
             if hits:
                 alarms.append((label,count,hits))
+            if speaker not in training_pool and partners[j][0] not in training_pool:
+                separated+=1
+                if hits:
+                    separated_alarms.append(count)
             count+=1
     if count!=958:
         raise ValueError(f'Expected 958 mixtures, got {count}')
     print('Late only' if late_only else 'All keyword paths','false stops',len(alarms),'of',count,alarms)
+    print('Both speakers outside Mini Speech Commands',len(separated_alarms),'of',separated,separated_alarms)
     return bool(alarms)
 
 

@@ -14,6 +14,15 @@ guard=ort.InferenceSession(str(Path(__file__).with_name('paired-guard.onnx')),op
 paired=ort.InferenceSession(str(Path(__file__).with_name('paired.onnx')),opt,providers=['CPUExecutionProvider'])
 residual=ort.InferenceSession(str(Path(__file__).with_name('early-residual.onnx')),opt,providers=['CPUExecutionProvider'])
 affirmative=ort.InferenceSession(str(Path(__file__).with_name('affirmative.onnx')),opt,providers=['CPUExecutionProvider'])
+words=ort.InferenceSession(str(Path(__file__).with_name('competing-words.onnx')),opt,providers=['CPUExecutionProvider'])
+
+
+def competing_word(x,threshold=.80):
+    """Yes and Stop are classes 0 and 1. Require one specific alternative."""
+    logits=words.run(None,{'features':x})[0][0]
+    p=np.exp(logits-logits.max())
+    label=int(np.argmax(p))
+    return label if label>=2 and p[label]>threshold*p.sum() else None
 
 def probability(model,x):
     logits=model.run(None,{model.get_inputs()[0].name:x})[0][0]
@@ -98,6 +107,26 @@ def mixed_prefix(buf,age):
             votes|=4
     return votes
 
+
+def reject_competitor(buf,age,complete):
+    """Review only an actual candidate. Never veto from an earlier onset."""
+    if not 480<=age<1600:
+        return False
+    if age<=800:
+        window=np.zeros_like(buf)
+        window[:age*16]=buf[-age*16:]
+    elif complete is not None:
+        window=complete
+    else:
+        return False
+    x=features(window[None])
+    rival=competing_word(x)
+    if rival is None or probability(residual,x)>.98:
+        return False
+    # Once the first window has slid, require that same word to be
+    # the majority prediction on fresh audio too.
+    return age<=800 or competing_word(features(buf[None]),.50)==rival
+
 def uncertain_overlap(buf):
     """Veto automatic resume only. Never emit a stop from this lower-confidence path."""
     # Check the first two prefixes before the earliest 640 ms soft release.
@@ -121,6 +150,7 @@ def detect(stream, on_uncertain=None):
     lock=0
     clock=0
     onset=None
+    complete=None
     last_voice=0
     previous=False
     while True:
@@ -132,6 +162,7 @@ def detect(stream, on_uncertain=None):
         if np.mean(buf[-160:]**2)>.0001:
             if onset is None or clock-last_voice>300:
                 onset=clock-10
+                complete=None
                 previous=False
             last_voice=clock
         if clock<lock:continue
@@ -139,6 +170,8 @@ def detect(stream, on_uncertain=None):
             hit=0
             continue
         age=clock-onset if onset is not None else 0
+        if age==800:
+            complete=buf.copy()
         confirmed=False
         if age in (480,560,640,720,800):
             current=mixed_prefix(buf,age)
@@ -151,6 +184,9 @@ def detect(stream, on_uncertain=None):
         conf=score(buf)
         hit=((hit<<1)|int(conf>.90)) & 1023
         if confirmed or hit.bit_count()>=3:
+            if reject_competitor(buf,age,complete):
+                hit=0
+                continue
             yield clock
             lock=clock+1100
             hit=0

@@ -15,9 +15,46 @@ def replay(votes, samples):
 
 
 class PrefixTest(unittest.TestCase):
+    def test_competitor_needs_one_specific_word_and_excludes_yes_and_stop(self):
+        with patch.object(worker,'words') as net:
+            for label in range(8):
+                logits=np.zeros((1,8))
+                logits[0,label]=8
+                net.run.return_value=[logits]
+                self.assertEqual(worker.competing_word(None),label if label>=2 else None)
+            net.run.return_value=[np.array([[0.,0.,8.,8.,0.,0.,0.,0.]])]
+            self.assertIsNone(worker.competing_word(None))
+
+    def test_rival_cannot_veto_strong_residual_or_a_changed_word(self):
+        buf=np.linspace(-.2,.2,12800,dtype='float32')
+        prior=buf[::-1].copy()
+        for age,word,residual,expected in [
+                (470,[],.1,False),(480,[4],.1,True),(800,[4],.99,False),
+                (810,[4,4],.2,True),(810,[4,6],.2,False),(810,[4,None],.2,False),
+                (1600,[],.2,False)]:
+            with self.subTest(age=age,word=word),patch.object(
+                    worker,'competing_word',side_effect=word),patch.object(
+                    worker,'probability',return_value=residual):
+                self.assertEqual(worker.reject_competitor(buf,age,prior),expected)
+        self.assertFalse(worker.reject_competitor(buf,810,None))
+
+    def test_veto_does_not_lock_out_the_next_confirmation(self):
+        with patch.object(worker,'reject_competitor',side_effect=[True,False]):
+            self.assertEqual(replay([1,1,1],np.full(16000,2400))[0],[640])
+
+    def test_veto_rechecks_the_current_onset_only(self):
+        buf=np.linspace(-.2,.2,12800,dtype='float32')
+        with patch.object(worker,'features') as transform,patch.object(
+                worker,'competing_word',return_value=None):
+            self.assertFalse(worker.reject_competitor(buf,560,None))
+            window=transform.call_args.args[0][0]
+            np.testing.assert_array_equal(window[:8960],buf[-8960:])
+            self.assertFalse(window[8960:].any())
+
     def test_bundled_models_run_on_cpu(self):
         samples=np.zeros(12800,dtype='float32')
         x=worker.features(samples[None])
+        self.assertEqual(worker.words.run(None,{'features':x})[0].shape,(1,8))
         for name in ('model','context','causal','mixed','streaming','guard','paired','double','affirmative','residual'):
             with self.subTest(name=name):
                 model=getattr(worker,name,None) or getattr(review,name)
