@@ -23,7 +23,7 @@ assert.equal(question.length,lead*rate);
 const duration=lead+3000;
 const onsets=[],log=[];
 let start;
-function record(type){log.push({type,ms:Math.round(performance.now()-start)});}
+function record(type){log.push({type,ms:performance.now()-start});}
 let outbound;
 const desk=setup({onPacket(packet){
   if(typeof packet!=='string')outbound=Buffer.from(packet);
@@ -38,7 +38,9 @@ async function* frames(){
     for(let pos=0;pos<data.length;pos+=640){
       const wait=start+i*duration+pos/rate-performance.now();
       if(wait>0)await sleep(wait);
-      if(pos===(lead+400)*rate)onsets.push(Math.round(performance.now()-start));
+      // The mixer inserts the trimmed Stop (or the isolated Yes) at 400 ms.
+      // Keep full precision until reporting to avoid hiding an early event.
+      if(pos===(lead+400)*rate)onsets.push(performance.now()-start);
       outbound=undefined;
       desk.frame(new Int16Array(data.buffer.slice(data.byteOffset+pos,data.byteOffset+pos+640)));
       assert.equal(outbound?.length,640);
@@ -80,7 +82,8 @@ for(const [i,at] of onsets.entries()){
   const stops=after.filter(e=>e.type==='stop');
   const audio=after.filter(e=>e.type.startsWith('audio-')).map(e=>e.type);
   const reasons=[];
-  if(!cue||cue.ms>=at||events.filter(e=>e.type==='blockers').length!==1)reasons.push('missing or late reply');
+  const playing=after.find(e=>e.type==='audio-playing');
+  if(!cue||!playing||playing.ms>=at||events.filter(e=>e.type==='blockers').length!==1)reasons.push('missing or late reply');
   if(events.filter(e=>e.type==='clip').length!==1)reasons.push('reply count');
   if(audio[0]!=='audio-playing')reasons.push('no virtual playback');
   if(i<pairs){
@@ -90,6 +93,10 @@ for(const [i,at] of onsets.entries()){
   }else if(cancels.length||stops.length||after.some(e=>e.type==='interrupt')||
     !['audio-playing','audio-resumed'].includes(audio.at(-1)))reasons.push('false interruption');
   if(reasons.length)errors.push({i,reasons});
-  console.log(JSON.stringify({i,expected:i<pairs?'stop':'ack',events:events.map(e=>[e.type,e.ms-at]),reasons}));
+  const elapsed=e=>e?Math.round(e.ms-at):null;
+  console.log(JSON.stringify({i,expected:i<pairs?'stop':'ack',
+    pauseMs:elapsed(after.find(e=>e.type==='audio-paused')),
+    cancelMs:elapsed(after.find(e=>e.type==='audio-cancelled')),
+    stopMs:elapsed(stops[0]),events:events.map(e=>[e.type,elapsed(e)]),reasons}));
 }
 assert.deepEqual(errors,[]);

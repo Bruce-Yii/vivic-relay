@@ -10,6 +10,8 @@ context=ort.InferenceSession(str(Path(__file__).with_name('stop-context.onnx')),
 causal=ort.InferenceSession(str(Path(__file__).with_name('stop-causal.onnx')),opt,providers=['CPUExecutionProvider'])
 mixed=ort.InferenceSession(str(Path(__file__).with_name('stop-mixed.onnx')),opt,providers=['CPUExecutionProvider'])
 streaming=ort.InferenceSession(str(Path(__file__).with_name('stop-streaming.onnx')),opt,providers=['CPUExecutionProvider'])
+guard=ort.InferenceSession(str(Path(__file__).with_name('paired-guard.onnx')),opt,providers=['CPUExecutionProvider'])
+paired=ort.InferenceSession(str(Path(__file__).with_name('paired.onnx')),opt,providers=['CPUExecutionProvider'])
 def probability(model,x):
     logits=model.run(None,{model.get_inputs()[0].name:x})[0][0]
     p=np.exp(logits-logits.max())
@@ -35,24 +37,46 @@ def score(samples):
             if confirmed>.995 and full>.95 and partial>.95:return 1.
     return ordinary
 
+def mixed_prefix(buf,age):
+    # Compare the same onset-aligned prefix with two separately trained
+    # models. Future samples are always zero, including during replay.
+    window=np.zeros(12800,dtype='float32')
+    window[:age*16]=buf[-age*16:]
+    x=features(window[None])
+    return probability(guard,x)>.90 and probability(paired,x)>.90
+
 def detect(stream):
     buf=np.zeros(12800,dtype='float32')
     hit=0
     lock=0
     clock=0
+    onset=None
+    last_voice=0
+    previous=False
     while True:
         raw=stream.read(320)
         if len(raw)!=320:return
         clock+=10
         buf[:-160]=buf[160:]
         buf[-160:]=np.frombuffer(raw,'<i2')/32768
+        if np.mean(buf[-160:]**2)>.0001:
+            if onset is None or clock-last_voice>300:
+                onset=clock-10
+                previous=False
+            last_voice=clock
         if clock<lock:continue
         if np.mean(buf[-4800:]**2)<.00004:
             hit=0
             continue
+        age=clock-onset if onset is not None else 0
+        confirmed=False
+        if age in (480,560,640,720,800):
+            current=mixed_prefix(buf,age)
+            confirmed=previous and current
+            previous=current
         conf=score(buf)
         hit=((hit<<1)|int(conf>.90)) & 1023
-        if hit.bit_count()>=3:
+        if confirmed or hit.bit_count()>=3:
             yield clock
             lock=clock+1100
             hit=0

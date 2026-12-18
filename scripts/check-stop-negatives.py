@@ -42,6 +42,18 @@ def fixtures():
         audio, rate = sf.read(path)
         yield resample_poly(audio, 16000, rate)
 
+def competing(archive, count=12):
+    """Repeat equal-peak mixtures with no Stop. Speakers may recur across trials."""
+    yes=list(words(archive,'yes'))
+    for label in ('left','no','up','right','down','go'):
+        for i,(x,y) in enumerate(zip(words(archive,label),yes)):
+            if i>=count:break
+            audio=np.zeros(32000)
+            start=6400-(i%5+1)*800
+            audio[start:start+len(y)]+=y
+            audio[6400:6400+len(x)]+=x
+            yield label,i,audio
+
 def summaries():
     for path in sorted((root/'src/forge-app/resources/relay/audio').glob('*.mp3')):
         pcm = subprocess.check_output(['ffmpeg','-v','error','-i',str(path),
@@ -56,6 +68,13 @@ def check(label, samples, expected):
     return sum(results)
 
 if __name__ == '__main__':
+    if '--competing' in sys.argv:
+        with zipfile.ZipFile(root/'work/mini_speech_commands.zip') as archive:
+            trials=list(competing(archive))
+        if len(trials)!=72:raise ValueError('Expected 72 mixtures')
+        alarms=[(label,i) for label,i,audio in trials if triggers(audio)]
+        print('Competing non-command false triggers',len(alarms),'of',len(trials),alarms)
+        raise SystemExit(int(bool(alarms)))
     if '--ack-only' in sys.argv:
         from overlap_stop import overlap_stop
         # Force the affirmative path even when the ASR would have returned

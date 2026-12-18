@@ -6,7 +6,9 @@ from pathlib import Path
 import sys
 causal="--causal" in sys.argv
 streaming="--streaming" in sys.argv
-affirmative="--affirmative" in sys.argv
+guard="--paired-guard" in sys.argv
+paired=guard or "--paired" in sys.argv
+affirmative=paired or "--affirmative" in sys.argv
 double="--double" in sys.argv
 mixed=affirmative or streaming or causal or double or "--mixed" in sys.argv
 context="--context" in sys.argv
@@ -17,7 +19,7 @@ import torch
 from torch import nn
 from stop_features import features
 
-seed=401 if affirmative else 307 if streaming else 71 if mixed else 47
+seed=619 if guard else 617 if paired else 401 if affirmative else 307 if streaming else 71 if mixed else 47
 torch.manual_seed(seed)
 torch.set_num_threads(4)
 rng=np.random.default_rng(seed)
@@ -50,7 +52,7 @@ print([list(map(len,g)) for g in groups],flush=True)
 
 def batch(g,n):
     x=np.zeros((n,12800),dtype='float32')
-    y=rng.choice(3,n,p=[.46,.32,.22])
+    y=rng.choice(3,n,p=[.38,.40,.22] if guard else [.2,.45,.35] if paired else [.46,.32,.22])
     def put(i,k,s,v):
         a=g[k][rng.integers(len(g[k]))]
         if s<0:a=a[-s:];s=0
@@ -61,7 +63,18 @@ def batch(g,n):
             # One onset-aligned window. Separate an isolated Yes (2) from
             # Stop over Yes (1) and unrelated words or phrases (0).
             start=rng.integers(-480,960)
-            if k==0 and rng.random()<.25:
+            if guard and k==0 and rng.random()<.85:
+                # Competing speech without a command is a hard negative.
+                gain=rng.uniform(.28,.82)
+                put(i,2,start,gain)
+                put(i,0,start+rng.integers(-320,4960),gain*rng.uniform(.7,1.35))
+            elif paired and k:
+                # Train for two voices at comparable levels. Include quiet
+                # tails, partially observed commands and small onset errors.
+                gain=rng.uniform(.28,.82)
+                put(i,2,start,gain)
+                if k==1:put(i,1,start+rng.integers(-320,4960),gain*rng.uniform(.7,1.35))
+            elif k==0 and rng.random()<.25:
                 a=neg[rng.integers(len(neg))]
                 t=rng.integers(0,max(1,len(a)-6400))
                 x[i,:len(a[t:t+12800])]=a[t:t+12800]
@@ -71,7 +84,7 @@ def batch(g,n):
             else:
                 put(i,2,start,rng.uniform(.35,1.05))
                 if k==1:put(i,1,start+rng.integers(-400,4800),rng.uniform(.35,1.05))
-            x[i,rng.integers(9600,14401):]=0
+            x[i,rng.integers(7680 if paired else 9600,14401):]=0
             continue
         if streaming:
             # Classify the trailing PCM during an unfinished turn. Include
@@ -175,7 +188,8 @@ for step in range(last+1):
             print(step, (p[targets==1]>.85).float().mean().item(),(p[targets!=1]>.85).float().mean().item(),flush=True)
         if affirmative:
             if step==last:
-                torch.onnx.export(net,x[:1],str(root/'work/affirmative.onnx'),
+                filename='paired-guard.onnx' if guard else 'paired.onnx' if paired else 'affirmative.onnx'
+                torch.onnx.export(net,x[:1],str(root/'work'/filename),
                                   opset_version=17,dynamo=False,input_names=['features'])
         elif streaming and step==last:
             torch.onnx.export(net,x[:1],str(root/'work/stop-streaming.onnx'),

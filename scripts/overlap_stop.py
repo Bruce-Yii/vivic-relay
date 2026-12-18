@@ -39,8 +39,10 @@ def inspect_turn(audio):
 mixed=load(Path(__file__).with_name('stop-mixed.onnx'))
 double=load(Path(__file__).with_name('stop-double.onnx'))
 affirmative=load(Path(__file__).with_name('affirmative.onnx'))
+guard=load(Path(__file__).with_name('paired-guard.onnx'))
+paired=load(Path(__file__).with_name('paired.onnx'))
 
-def affirmative_kind(audio):
+def affirmative_kind(audio, *, review=False):
     """Classify one aligned turn without letting many shifted windows outvote it."""
     x=np.asarray(audio,dtype='float32')
     if x.size<9600:return None
@@ -49,17 +51,30 @@ def affirmative_kind(audio):
     x=x[onset[0]:onset[0]+12800]
     if len(x)<9600:return None
     window=np.pad(x,(0,12800-len(x)))
-    raw=affirmative.run(None,{'features':features(window[None])})[0][0]
+    f=features(window[None])
+    raw=affirmative.run(None,{'features':f})[0][0]
     p=np.exp(raw-raw.max())
     p/=p.sum()
+    if review:
+        other=logits(paired,f)[0]
+        if p[1]<.25 and other<.1:return 'reject'
+        if p[1]>.90 and other>.90 and len(x)==12800:
+            # A clip that ASR calls Yes can hide a second voice. Require two
+            # aligned classifiers on consecutive prefixes and a majority
+            # mixture score from the competing-word model on the full turn.
+            prior=features(np.pad(x[:-1280],(0,1280))[None])
+            if (logits(guard,f)[0]>.5 and logits(affirmative,prior)[0]>.9
+                    and logits(paired,prior)[0]>.9):
+                return 'corroborated'
     if p[1]>.90:return 'mixed'
     if p[2]>(.90 if len(x)<=10240 else .95):return 'solo'
     return None
 
 def overlap_stop(text,audio):
     if not re.fullmatch(r'(?:yes|yeah)[,.!?]*',text.strip(),re.I):return False
-    kind=affirmative_kind(audio)
-    if kind=='solo':return False
+    kind=affirmative_kind(audio,review=True)
+    if kind in ('solo','reject'):return False
+    if kind=='corroborated':return True
     windows=inspect_turn(audio)
     if windows is None:return False
     # Require agreement on the SAME crops. A positive onset-aligned turn

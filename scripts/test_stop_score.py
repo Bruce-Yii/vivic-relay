@@ -1,0 +1,71 @@
+"""Local keyword worker checks. Uses the same runtime as the real recognizer."""
+import io
+import unittest
+from unittest.mock import patch
+import numpy as np
+import stop_score as worker
+import overlap_stop as review
+
+
+def replay(votes, samples):
+    with patch.object(worker, 'score', return_value=0), patch.object(
+            worker, 'mixed_prefix', side_effect=votes) as classify:
+        hits=list(worker.detect(io.BytesIO(samples.astype('<i2').tobytes())))
+        return hits,[c.args[1] for c in classify.call_args_list]
+
+
+class PrefixTest(unittest.TestCase):
+    def test_silence_never_probed(self):
+        self.assertEqual(replay([],np.zeros(32000)), ([],[]))
+
+    def test_two_consecutive_required(self):
+        hits,ages=replay([True,False,True,False,True], np.full(16000,2400))
+        self.assertEqual(hits,[])
+        self.assertEqual(ages,[480,560,640,720,800])
+
+    def test_one_event_per_prefix(self):
+        hits,ages=replay([True,True], np.full(32000,2400))
+        self.assertEqual((hits,ages),([560],[480,560]))
+
+    def test_reset_after_silence(self):
+        turn=np.full(12800,2400)
+        hits,ages=replay([False]*4+[True,True],np.concatenate([turn,np.zeros(8000),turn[:8000]]))
+        self.assertEqual((hits,ages),([],[480,560,640,720,800,480]))
+
+    def test_old_audio_excluded_and_future_zero(self):
+        rolling=np.arange(12800,dtype='float32')
+        with patch.object(worker,'features',return_value=None) as transform, patch.object(
+                worker,'probability',side_effect=[.99,.3]):
+            self.assertFalse(worker.mixed_prefix(rolling,480))
+            x=transform.call_args.args[0][0]
+            np.testing.assert_array_equal(x[:7680],rolling[-7680:])
+            self.assertFalse(x[7680:].any())
+
+
+class ReviewTest(unittest.TestCase):
+    def test_review_requires_an_affirmative_transcript(self):
+        with patch.object(review,'affirmative_kind',return_value='corroborated') as classify:
+            for text in ('', 'go', 'yes deploy', 'yesterday', 'no'):
+                self.assertFalse(review.overlap_stop(text,np.zeros(12800)))
+            classify.assert_not_called()
+            self.assertTrue(review.overlap_stop('Yeah.',np.zeros(12800)))
+
+    def test_low_agreement_blocks_crop_voting(self):
+        with patch.object(review,'affirmative_kind',return_value='reject'), patch.object(
+                review,'inspect_turn') as inspect:
+            self.assertFalse(review.overlap_stop('yes',np.zeros(12800)))
+            inspect.assert_not_called()
+
+    def test_prefix_and_competing_word_votes_are_both_needed(self):
+        audio=np.full(12800,.2,dtype='float32')
+        with patch.object(review,'affirmative') as classifier:
+            classifier.run.return_value=[np.array([[0.,9.,0.]])]
+            for votes,expected in [([.99,.1],'mixed'),([.99,.95,.1],'mixed'),
+                                   ([.99,.95,.95,.1],'mixed'),([.99]*4,'corroborated')]:
+                with patch.object(review,'logits',side_effect=[[v] for v in votes]):
+                    self.assertEqual(review.affirmative_kind(audio,review=True),expected)
+            self.assertEqual(review.affirmative_kind(audio[:10240],review=True),'mixed')
+
+
+if __name__=='__main__':
+    unittest.main()
