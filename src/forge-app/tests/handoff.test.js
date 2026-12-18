@@ -448,3 +448,61 @@ test('an in-flight readback by the initiator is dropped when the version is repl
   assert.equal(state.handoff.version,(await f.invoke('host')).version);
   assert.equal(state.handoff.canAccept,false);
 });
+
+test('a local correction leaves Jira intact until the author withdraws the pinned earlier receipt',async()=>{
+  const f=await setup();
+  const host=await f.invoke('host'), actions=[];
+  const waiting=Promise.withResolvers();
+  let state;
+  const room=makeRoom(async(action,args)=>{
+    actions.push(action);
+    if(action==='reviewRelay')return {ok:true,review:{},revision:'v1'};
+    if(action==='postRelay')return f.posted;
+    if(action==='readHandoff')return {...host};
+    assert.equal(action,'withdrawHandoff');
+    assert.deepEqual(args,{version:host.version});
+    return waiting.promise;
+  },s=>state=s,()=>{});
+  room.accept('Android 5%, pause at 1% errors');
+  await room.select(1);
+  await room.post(state.checked);
+  await room.checkHandoff();
+  const stale=state.handoff;
+  room.accept('Wait, hold both platforms.');
+  await room.withdraw(stale);
+  assert.deepEqual(actions,['reviewRelay','postRelay','readHandoff']);
+  await room.checkHandoff(null,true);
+  const pinned=state.handoff;
+  assert.equal(pinned.commentId,state.receipt);
+  const pending=room.withdraw(pinned);
+  room.reset();
+  await room.withdraw(pinned);
+  assert.equal(state.posting,true);
+  waiting.resolve({ok:true,withdrawn:true,commentId:pinned.commentId,version:pinned.version});
+  await pending;
+  assert.equal(actions.filter(a=>a==='withdrawHandoff').length,1);
+  assert.equal(state.handoff,null);
+  assert.equal(state.posting,false);
+  assert.match(state.notice,/withdrawn/);
+  assert.equal(state.turns.length,2);
+  assert.match(state.turns[0].text,/hold both/);
+});
+
+test('a lost or mismatched withdrawal response never reports success or retries',async()=>{
+  const f=await setup();
+  for(const response of [null,{ok:true,withdrawn:true,commentId:'other',version:'old'}]){
+    let state,writes=0;
+    const room=makeRoom(async action=>{
+      if(action==='readHandoff')return f.invoke('host');
+      writes++;
+      if(!response)throw Error('offline');
+      return response;
+    },s=>state=s,()=>{});
+    await room.checkHandoff();
+    await room.withdraw(state.handoff);
+    assert.equal(writes,1);
+    assert.match(state.notice,/unconfirmed/);
+    assert.equal(state.posting,false);
+    assert.equal(state.handoff,null);
+  }
+});

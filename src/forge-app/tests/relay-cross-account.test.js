@@ -9,7 +9,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { relayReview, handoff } from '../src/relayService.js';
+import { relayReview, handoff, withdrawHandoff } from '../src/relayService.js';
 import { relayBrief } from '../src/relayBrief.js';
 import { adf, badIssue } from './fixtures.js';
 
@@ -264,4 +264,67 @@ test('a lost response after a write cannot trigger a second account to immediate
   assert.equal(retry.ok,false);
   assert.equal(w.posts,1);
   assert.equal(w.comments.length,1);
+});
+
+const withdraw = (w,actor,version)=>withdrawHandoff(w.clientFor(actor),w.store,w.issue.key,actor,version);
+
+test('only the original author with current access can withdraw the exact posted version',async()=>{
+  const w=world();
+  const post=await w.propose('host');
+  const h=await w.read('host');
+  assert.equal(h.canWithdraw,true);
+  for(const other of ['qa','observer']){
+    assert.equal((await w.read(other)).canWithdraw,false);
+    assert.equal((await withdraw(w,other,h.version)).ok,false);
+  }
+  w.denied.add('host');
+  await assert.rejects(withdraw(w,'host',h.version),/403/);
+  w.denied.clear();
+  const accepted=await w.read('qa',h.version);
+  assert.ok(accepted.acceptedAt);
+  const result=await withdraw(w,'host',h.version);
+  assert.equal(result.withdrawn,true);
+  assert.equal(result.commentId,post.commentId);
+  assert.equal(w.posts,1);
+  assert.equal(w.slots().length,1);
+  assert.equal((await w.read('qa',h.version)).ok,false);
+  const brief=await relayBrief(w.clientFor('qa'),w.store,w.issue.key);
+  assert.equal(brief.handoffStatus,'recheck');
+  assert.match(brief.text,/withdrew/);
+  assert.equal(brief.proposal,undefined);
+  assert.equal(brief.acceptedAt,undefined);
+  assert.doesNotMatch(JSON.stringify([...w.db]),/Android|Sam|qa|host/);
+  await w.propose('host','Hold both platforms');
+  const fresh=await w.read('qa');
+  assert.equal(fresh.canAccept,true);
+  assert.equal((await withdraw(w,'host',h.version)).ok,false);
+  assert.ok((await w.read('qa',fresh.version)).acceptedAt);
+});
+
+test('withdrawal racing with acceptance wins even if the acceptance record was written',async()=>{
+  const w=world();
+  await w.propose('host');
+  const pending=await w.read('qa');
+  const set=w.store.set;
+  w.store.set=async(k,v,o)=>{
+    await set(k,v,o);
+    if(k.startsWith('relay-accepted-'))assert.equal((await withdraw(w,'host',pending.version)).ok,true);
+  };
+  assert.equal((await w.read('qa',pending.version)).ok,false);
+  assert.equal((await w.read('host')).kind,'recheck');
+  assert.equal(w.posts,1);
+});
+
+test('withdrawal is not claimed after a storage error and never follows a reassignment',async()=>{
+  const w=world();
+  await w.propose('host');
+  const h=await w.read('host');
+  const set=w.store.set;
+  w.store.set=async()=>{throw Error('unavailable');};
+  assert.equal((await withdraw(w,'host',h.version)).ok,false);
+  w.store.set=set;
+  assert.equal((await w.read('qa')).canAccept,true);
+  w.issue.fields.assignee.accountId='replacement';
+  assert.equal((await withdraw(w,'host',h.version)).ok,false);
+  assert.equal((await w.read('replacement')).kind,'recheck');
 });

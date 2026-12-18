@@ -52,6 +52,7 @@ test('bundled Rovo action, meeting and panel share the same handoff across two a
   assert.equal(posted.indexed,true);
   const host=await call('readHandoff');
   assert.equal(host.canAccept,false);
+  assert.equal(host.canWithdraw,true);
   const count=mutations;
   const read=await readRelayHandoff({...question,version:host.version,accountId:'receiver',accept:true});
   assert.equal(read.handoffStatus,'proposed');
@@ -59,6 +60,7 @@ test('bundled Rovo action, meeting and panel share the same handoff across two a
   actor='receiver';
   const assigned=await call('readHandoff');
   assert.equal(assigned.canAccept,true);
+  assert.equal((await call('withdrawHandoff',{version:host.version,accountId:'host'})).ok,false);
   const receipt=await call('acceptHandoff',{version:assigned.version});
   assert.ok(receipt.acceptedAt);
   actor='host';
@@ -67,11 +69,19 @@ test('bundled Rovo action, meeting and panel share the same handoff across two a
   assert.equal(latest.proposal,plan);
   assert.equal(latest.commentId,posted.commentId);
   assert.equal(latest.acceptedAt,receipt.acceptedAt);
+  assert.equal((await call('withdrawHandoff',{version:host.version})).withdrawn,true);
+  const retired=await readRelayHandoff(question);
+  assert.equal(retired.handoffStatus,'recheck');
+  assert.equal(retired.proposal,undefined);
+  assert.equal(retired.acceptedAt,undefined);
+  actor='receiver';
+  assert.equal((await call('acceptHandoff',{version:host.version})).ok,false);
+  assert.equal(comments.length,1);
   issue.fields.assignee=null;
   assert.equal((await readRelayHandoff(question)).handoffStatus,'recheck');
   deny=true;
   const forbidden=await readRelayHandoff(question);
   assert.equal(forbidden.kind,'forbidden');
   assert.equal(forbidden.proposal,undefined);
-  assert.equal(mutations,count+1);
+  assert.equal(mutations,count+2);
 });

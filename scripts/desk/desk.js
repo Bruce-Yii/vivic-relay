@@ -18,6 +18,7 @@ function cancelReply(){
 function pauseReply(){
   if(!reply?.source)return;
   const src=reply.source;
+  reply.frames.length=0;
   reply.offset+=ctx.currentTime-reply.start;
   reply.source=null;
   src.stop();
@@ -46,10 +47,47 @@ function playReply(){
 // Extra guard for residual playback after browser AEC. Compare a short
 // frame with the last 750 ms of the actual clip. A competing voice must
 // still win, so ignore only a strong match. Never discard the ASR input.
-function matchesPlayback(pcm,reference,end){
+function matchesPlayback(pcm,reference,end,history){
   const last=Math.min(reference.length-pcm.length,end);
   const first=Math.max(0,end-12000);
   if(first>last)return false;
+  // Reuse only delays confirmed earlier in this reply. Refitting gains
+  // handles a reflection becoming louder than the direct path.
+  if(history?.length>=2){
+    const remaining=new Float32Array(pcm);
+    const input=remaining.reduce((s,v)=>s+v*v,0);
+    // Orthogonalize the delayed frames first. Periodic speech makes
+    // successive gain estimates unstable if the copies are correlated.
+    const basis=[];
+    for(const delay of history.flatMap(d=>[d,d-1,d+1])){
+      const pos=end-delay;
+      if(pos<first || pos>last)continue;
+      const v=reference.slice(pos,pos+320);
+      for(const u of basis){
+        let dot=0;
+        for(let j=0;j<320;j++)dot+=u[j]*v[j];
+        for(let j=0;j<320;j++)v[j]-=dot*u[j];
+      }
+      let norm=0,dot=0;
+      for(let j=0;j<320;j++){norm+=v[j]*v[j];dot+=v[j]*remaining[j];}
+      if(norm<1e-8)continue;
+      const gain=dot/norm,scale=1/Math.sqrt(norm);
+      for(let j=0;j<320;j++){
+        remaining[j]-=gain*v[j];
+        v[j]*=scale;
+      }
+      basis.push(v);
+    }
+    if(remaining.reduce((s,v)=>s+v*v,0)<input*.08)return true;
+  }
+  function remember(positions){
+    if(history)for(const pos of positions){
+      const delay=end-pos;
+      if(!history.includes(delay))history.unshift(delay);
+      if(history.length>8)history.pop();
+    }
+    return true;
+  }
   let peak=0,best=first,energy=0;
   for(let j=0;j<320;j+=8)energy+=pcm[j]*pcm[j];
   if(!energy)return false;
@@ -72,13 +110,13 @@ function matchesPlayback(pcm,reference,end){
       dot+=sample*pcm[j];
       input+=pcm[j]*pcm[j];
     }
-    if(dot*dot>.82*power*input)return true;
     if(power>0 && dot*dot>fit*power*input){
       aligned=i;fit=dot*dot/(power*input);gain=dot/power;
     }
   }
-  // A wall reflection can spoil the single-path match. Only veto the
-  // local pause if another delayed copy explains the residual as well.
+  if(fit>.82)return remember([aligned]);
+  // The strongest path can be a reflection from an earlier loud syllable.
+  // Fit delayed copies on either side of it. Never mute the ASR input.
   if(fit<.50)return false;
   const residual=new Float32Array(320);
   let residualPower=0;
@@ -86,21 +124,75 @@ function matchesPlayback(pcm,reference,end){
     residual[j]=pcm[j]-gain*reference[aligned+j];
     residualPower+=residual[j]*residual[j];
   }
-  for(let lag=16;lag<=Math.min(768,aligned);lag++){
+  const origin=residualPower;
+  const used=[aligned];
+  for(let path=0;path<2;path++){
+    let score=0,position=-1;
+    for(let i=Math.max(first,aligned-3200);i<=Math.min(last,aligned+3200);i++){
+      if(Math.abs(i-aligned)<16 || (path && Math.abs(i-used[1])<16))continue;
+      let dot=0,power=0;
+      for(let j=0;j<320;j+=4){
+        const sample=reference[i+j];
+        dot+=sample*residual[j];
+        power+=sample*sample;
+      }
+      if(power>0 && dot*dot>score*power){score=dot*dot/power;position=i;}
+    }
+    if(position<0)return false;
+    used.push(position);
     let dot=0,power=0;
     for(let j=0;j<320;j++){
-      const sample=reference[aligned-lag+j];
-      power+=sample*sample;
+      const sample=reference[position+j];
       dot+=sample*residual[j];
+      power+=sample*sample;
     }
-    if(dot*dot>.80*power*residualPower)return true;
+    const explained=dot*dot/power;
+    if(explained<.35*residualPower)return false;
+    residualPower-=explained;
+    if(residualPower<.20*origin)return remember(used);
+    for(let j=0;j<320;j++)residual[j]-=dot/power*reference[position+j];
   }
   return false;
+}
+// One voiced frame can match the wrong period of a vowel. At the pause
+// boundary, estimate candidate delays across the last 100 ms. Only an
+// independent fit on the current frame can suppress the speculative pause.
+function estimatePaths(frames,ref,end){
+  const n=frames.length*320, residual=new Float32Array(n);
+  frames.forEach((frame,i)=>residual.set(frame,i*320));
+  const lags=[];
+  for(let path=0;path<4;path++){
+    let best=-1,score=0,gain=0;
+    for(const stride of [12,1]){
+      const left=stride===12?Math.max(0,end-12000):Math.max(0,best-6);
+      const right=Math.min(ref.length-n,end-n,stride===12?end-n:best+6);
+      score=0;
+      for(let i=left;i<=right;i++){
+        const delay=end-i-n+320;
+        let repeated=false;
+        for(let k=0;k<lags.length;k++){
+          const distance=lags[k]-delay;
+          if(distance>-16 && distance<16){repeated=true;break;}
+        }
+        if(repeated)continue;
+        let dot=0,power=0;
+        for(let j=0;j<n;j+=stride){
+          dot+=residual[j]*ref[i+j];
+          power+=ref[i+j]*ref[i+j];
+        }
+        if(power>0 && dot*dot>score*power){score=dot*dot/power;best=i;gain=dot/power;}
+      }
+      if(!score)return lags;
+    }
+    for(let j=0;j<n;j++)residual[j]-=gain*ref[best+j];
+    lags.push(end-best-n+320);
+  }
+  return lags;
 }
 async function summary(name){
   if(!clips.has(name)||closed)return;
   cancelReply();
-  const item=reply={offset:0,received:ctx.currentTime};
+  const item=reply={offset:0,received:ctx.currentTime,echoDelays:[],frames:[]};
   item.buffer=await clips.get(name);
   if(item!==reply)return;
   if(!item.buffer){reply=null;report('failed');return;}
@@ -113,17 +205,33 @@ function detect(data){
   let power=0;
   for(const x of pcm)power+=x*x;
   const loud=power/pcm.length>380**2;
-  const echo=loud && reply?.source && reply.reference && matchesPlayback(pcm,reply.reference,
-    Math.round((reply.offset+ctx.currentTime-reply.start)*16000));
+  let edge=0;
+  for(let j=1;j<pcm.length;j++)edge+=(pcm[j]-pcm[j-1])**2;
+  // An unvoiced consonant can end before the usual five-frame hold.
+  // Require high-frequency energy on consecutive foreground frames.
+  const fricative=power/pcm.length>950**2 && edge>power*.55;
+  let echo=false;
+  if(reply?.source && reply.reference){
+    const end=Math.round((reply.offset+ctx.currentTime-reply.start)*16000);
+    reply.frames.push(pcm);
+    if(reply.frames.length>5)reply.frames.shift();
+    echo=loud && matchesPlayback(pcm,reply.reference,end,reply.echoDelays);
+    if(!echo && loud && (hot===4 || (hot>=1 && fricative && reply.fricatives)) && reply.frames.length===5){
+      const paths=estimatePaths(reply.frames,reply.reference,end);
+      if(paths.length && matchesPlayback(pcm,reply.reference,end,paths)){
+        reply.echoDelays=paths;
+        echo=true;
+      }
+    }
+  }
   if(loud && !echo){hot++;quiet=0;}
   else{quiet++;hot=Math.max(0,hot-2);}
   // Require foreground peaks for speculative pauses. Soft speech still reaches ASR.
-  let edge=0;
-  for(let j=1;j<pcm.length;j++)edge+=(pcm[j]-pcm[j-1])**2;
+  if(reply)reply.fricatives=fricative && !echo?(reply.fricatives||0)+1:0;
   if(!echo && (power/pcm.length>2200**2 ||
     (power/pcm.length>950**2 && edge>power*.55)))strong++;
   if(quiet>=4)strong=0;
-  if(!near && hot>=5 && strong>=2){
+  if(!near && (hot>=5 || (hot>=2 && reply?.fricatives>=2)) && strong>=2){
     near=true;
     pauseReply();
   }
@@ -261,6 +369,10 @@ $('audio').onchange=()=>{
 $('play').onclick=()=>{const f=$('audio').files[0];if(f)void begin(f);};
 $('mute').onclick=()=>{
   muted=!muted;
+  if(muted){
+    hot=strong=quiet=0;
+    if(reply){reply.frames.length=0;reply.fricatives=0;}
+  }
   stream.getAudioTracks()[0].enabled=!muted;
   $('title').textContent=muted?'Muted':'Listening';
   $('mute').textContent=muted?'Resume':'Mute';

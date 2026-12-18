@@ -23,8 +23,15 @@ test('Relay edits discard late reviews and double clicking sends only the curren
     addComment:async (_,body) => {comments.push(body);return '20001';},
   };
   const stalled = Promise.withResolvers();
-  let checks = 0;
+  let checks = 0, withdrawals=0;
   const invoke = async (key,payload) => {
+    if(key==='readHandoff')return {ok:true,canWithdraw:true,version:'v1',commentId:'111',
+      plan:'Previous version',evidence:{pending:[]},reason:'Waiting for the assignee.'};
+    if(key==='withdrawHandoff'){
+      withdrawals++;
+      assert.deepEqual(payload,{version:'v1'});
+      return {ok:true,withdrawn:true,commentId:'111',version:'v1'};
+    }
     if(key==='reviewRelay' && ++checks===1) await stalled.promise;
     return relayReview(client,raw.key,payload,key==='postRelay');
   };
@@ -38,6 +45,15 @@ test('Relay edits discard late reviews and double clicking sends only the curren
   const button = prefix => ui.root.find(n=>typeof n.type==='string' &&
     n.type.endsWith('Button') && n.children.join('').startsWith(prefix)).props.onClick;
   const edit = value => act(()=>{ui.root.findByType('Textfield').props.onChange({target:{value}});});
+  await act(async()=>button('Check latest handoff')());
+  act(()=>button('Withdraw this handoff')());
+  act(()=>button('Cancel')());
+  assert.equal(withdrawals,0);
+  act(()=>button('Withdraw this handoff')());
+  const confirmWithdrawal=button('Confirm withdrawal');
+  await act(async()=>{await Promise.all([confirmWithdrawal(),confirmWithdrawal()]);});
+  assert.equal(withdrawals,1);
+  assert.match(JSON.stringify(ui.toJSON()),/Handoff withdrawn/);
   act(()=>button('Review a meeting')());
   edit('Old plan');
   act(()=>button('Check Jira')());

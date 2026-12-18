@@ -63,12 +63,28 @@ export function Relay({ issueKey }) {
     });
   }
 
+  async function withdraw(expected){
+    if(posting.current || !expected?.canWithdraw || expected!==current.current || !state.confirming)return;
+    posting.current=true;
+    current.current=null;
+    setState({reading:true,posting:true});
+    let done=false;
+    try{
+      const r=await invoke('withdrawHandoff',{version:expected.version});
+      done=r?.ok && r.withdrawn && r.version===expected.version && r.commentId===expected.commentId;
+    }catch{/* Check the receipt instead of automatically retrying a write. */}
+    posting.current=false;
+    setState(done?{notice:'Handoff withdrawn. Jira comment '+expected.commentId+' remains as history.'}:
+      {error:'Withdrawal unconfirmed. Check the latest handoff before continuing.'});
+  }
+
   if (!open) return <Stack space="space.100">
     <ButtonGroup>
       <Button isDisabled={!!state.posting} onClick={() => {edit('');setOpen(true);}}>Review a meeting decision</Button>
       <LoadingButton isLoading={!!state.reading} isDisabled={!!state.reading} onClick={()=>checkHandoff()}>Check latest handoff</LoadingButton>
     </ButtonGroup>
     {state.error && <Text>{state.error}</Text>}
+    {state.notice && <Text>{state.notice}</Text>}
     {state.handoff && <Stack space="space.100">
       <Text weight="semibold">{issueKey} · Comment {state.handoff.commentId}</Text>
       <Text>{state.handoff.plan}</Text>
@@ -76,6 +92,13 @@ export function Relay({ issueKey }) {
       <Text size="small">Responsibility for this version only. No release approval or reassignment.</Text>
       {state.handoff.acceptedAt?<Text>{state.handoff.assignee} accepted · {state.handoff.acceptedAt}</Text>:
         state.handoff.canAccept?<Button onClick={()=>checkHandoff(state.handoff)}>I accept this handoff</Button>:<Text>{state.handoff.reason}</Text>}
+      {state.handoff.canWithdraw && (state.confirming?<Stack space="space.100">
+        <Text>This version cannot be accepted again. Any earlier acceptance becomes historical. The Jira comment stays. This cannot be undone.</Text>
+        <ButtonGroup>
+          <Button onClick={()=>setState({...state,confirming:false})}>Cancel</Button>
+          <Button onClick={()=>withdraw(state.handoff)}>Confirm withdrawal</Button>
+        </ButtonGroup>
+      </Stack>:<Button onClick={()=>setState({...state,confirming:true})}>Withdraw this handoff</Button>)}
     </Stack>}
   </Stack>;
   const r = state.review;

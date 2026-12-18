@@ -17,7 +17,7 @@ export function makeRoom(invoke, render, interrupt, now=Date.now) {
     interrupt();
     set({example:0, turns:[], selected:null, checked:null, checking:false, posting:false, receipt:null, receiptTurn:null, error:'', notice:'',
       evidence:null,sourceId:null, refreshing:false, observedAt:null, sourceError:'',query:null,followUntil:0,
-      handoff:null,reading:false,accepting:false});
+      handoff:null,reading:false,accepting:false,withdrawing:false});
   }
   // A foreground review supersedes any older read. Passive reads never receive
   // meeting text, and never create or authorize a comment preview.
@@ -40,7 +40,7 @@ export function makeRoom(invoke, render, interrupt, now=Date.now) {
            result.plan===pinned.plan && result.commentId===pinned.commentId){
           patch.handoff={...result,canAccept:!!result.canAccept && !result.acceptedAt};
         }else{
-          patch.notice='Handoff needs a fresh check. Check the latest Jira comment and permissions.';
+          patch.notice='Handoff needs a fresh check. '+(result?.kind==='recheck'?result.message:'Check the latest Jira comment and permissions.');
         }
       }
       if (state.checked && (!ok || state.checked.sourceId!==result.sourceId)) {
@@ -190,10 +190,10 @@ export function makeRoom(invoke, render, interrupt, now=Date.now) {
     }
   }
   reset();
-  function checkHandoff(expected=null){
+  function checkHandoff(expected=null,reviewPosted=false){
     if(state.example || state.posting || state.reading || state.refreshing || state.checking || state.selected)return;
     const writing=expected!==null;
-    if(state.turns.length && (writing || !state.receiptTurn))return;
+    if(state.turns.length && (writing || (!state.receiptTurn && !(reviewPosted && state.receipt))))return;
     const pinned=state.turns.length?state.receipt:null;
     const before=deskChanges;
     if(writing && (!expected.canAccept || expected!==state.handoff))return;
@@ -202,6 +202,7 @@ export function makeRoom(invoke, render, interrupt, now=Date.now) {
     return guard.run(()=>writing?invoke('acceptHandoff',{version:expected.version}):invoke('readHandoff',{}),result=>{
       const valid=result?.ok && result.version && result.plan && result.sourceId &&
         (!pinned || result.commentId===pinned) &&
+        (!reviewPosted || result.canWithdraw) &&
         (!writing || (result.acceptedAt && result.version===expected.version));
       // A pending acceptance may already have committed for the earlier plan.
       // Keep the write locked until it settles, then retire the stale receipt.
@@ -215,9 +216,27 @@ export function makeRoom(invoke, render, interrupt, now=Date.now) {
       const verified=result?.evidence && result.sourceId;
       set({handoff:valid?result:null,reading:false,accepting:false,posting:false,
         evidence:verified?result.evidence:null,observedAt:verified?Date.now():null,sourceId:verified?result.sourceId:null,
-        sourceError:'',notice:valid?'':pinned?'This comment is no longer the latest verified handoff. Check Jira before continuing.':writing?'Acceptance unconfirmed. Check the latest handoff before retrying.':
-          result?.kind==='recheck'?result.message:'No current handoff verified. Check the latest Jira comment and permissions.'});
+        sourceError:'',notice:valid?'':result?.kind==='recheck'?result.message:pinned?'This comment is no longer the latest verified handoff. Check Jira before continuing.':writing?'Acceptance unconfirmed. Check the latest handoff before retrying.':
+          'No current handoff verified. Check the latest Jira comment and permissions.'});
     });
   }
-  return { accept,select,post,reset,tryRelease,refresh,importEvents,checkHandoff,unfinished,deskRevision };
+  async function withdraw(expected){
+    if(!expected?.canWithdraw || expected!==state.handoff || state.example ||
+       state.posting || state.reading || state.refreshing || state.selected)return;
+    interrupt();
+    guard.invalidate();
+    set({posting:true,withdrawing:true,handoff:null,notice:'',error:''});
+    let confirmed=false;
+    try{
+      const result=await invoke('withdrawHandoff',{version:expected.version});
+      confirmed=result?.ok && result.withdrawn && result.version===expected.version &&
+        result.commentId===expected.commentId;
+    }catch{/* An interrupted response must not cause a second write. */}
+    const queued=state.refreshing && state.query;
+    set({posting:false,withdrawing:false,refreshing:false,
+      notice:confirmed?'Handoff withdrawn for comment '+expected.commentId+'. Jira history is unchanged. Review a new proposal.':
+        'Withdrawal unconfirmed. Check the latest handoff before continuing.'});
+    if(queued)void refresh();
+  }
+  return { accept,select,post,reset,tryRelease,refresh,importEvents,checkHandoff,withdraw,unfinished,deskRevision };
 }

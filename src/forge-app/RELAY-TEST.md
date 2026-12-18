@@ -65,6 +65,15 @@ Use two human accounts that can see the same test issue and blocking links. A di
 4. Both users should check again and see the same timestamp. Change the proposal or assignee on a test issue and check again. The old acceptance must not carry over. A newer comment, a different issue version, a visibility mismatch or a changed blocking link also requires a fresh review.
 5. In the offline demo, choose **Simulate acceptance as Sam**. After simulating a new proposal, clear the session and check again. Reloading the page resets all simulated data.
 
+## Withdraw a posted handoff
+
+A correction in your local meeting retires the preview only. When a posted decision is no longer safe to follow, the author can explicitly withdraw it, even after someone has accepted it.
+
+1. On a disposable test issue, open **Review earlier handoff** after a correction, or choose **Check latest handoff** in an empty meeting or the issue panel. Verify the original wording and comment ID. The assignee and observers have no withdrawal action unless they wrote that proposal.
+2. Open **Withdraw this handoff**. Opening the confirmation does not change the record. To leave the version active, close the details or choose **Cancel** in the panel.
+3. Only for a version intended for permanent retirement, confirm the withdrawal. The original comment remains in Jira. No additional comment is posted. An earlier acceptance is historical. A real withdrawal cannot be undone.
+4. Have the other user refresh and verify that the prior version is no longer offered for acceptance. Even a stale open button must fail. Check the comment count and ask Rovo again. The retired proposal must no longer appear as current. To resume the handoff, review and post a new version.
+
 ## Cross-check in Rovo
 
 Select **VIVIC Relay** in Rovo. Ask “Who accepted the latest VIVIC Relay handoff on PROJ-142, and what is blocking it?” Substitute your actual key. Compare its answer with **Check latest handoff** on the same issue.

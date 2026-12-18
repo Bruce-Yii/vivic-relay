@@ -59,3 +59,18 @@ Run `python scripts/test_check_overlap_stream.py` for offline metric tests. With
 On Windows with the local models, Microsoft David Desktop and Python psutil installed, run `python scripts/check-desk-load.py` separately. It runs three six-turn replays on two logical processors with a competing worker, checks that no reply arrives after Stop and reports the load as a percentage of one processor. The desk transport and Jira replies are simulated.
 
 Read `PCM input lag ms` as the difference between the scheduled and actual delivery time of each 20 ms frame. The report shows the 95th percentile, maximum and last frame. A late sender can make the decoder appear faster by stretching the replay. Inspect this line alongside `keyword`, `final control` and the returned clips. A cancelled owner query means Stop arrived before the answer could be played. Report cancellations separately from completed answers. None of these timestamps measure speaker silence.
+
+## Desk echo replay
+
+Use Node 24 and FFmpeg on PATH. For the recorded cases, use the Python environment and Mini Speech Commands archive described above. For synthetic cases, generate David and Zira WAVs with scripts/synthesize-relay.ps1 on Windows. Run from the repository root in PowerShell.
+
+```powershell
+foreach ($mode in '--base','--extra','--validation','--challenge') {
+  node scripts/check-desk-echo.mjs $mode --recorded
+  if ($LASTEXITCODE) { throw $mode }
+  node scripts/check-desk-echo.mjs $mode
+  if ($LASTEXITCODE) { throw $mode }
+}
+```
+
+Each mode plays six decoded replies through three simulated delay and gain patterns. The last three modes add noise. The challenge patterns were added after tuning. Count the shared echo-only controls once. The three recorded and two synthesized Stop samples repeat across conditions. The test fails on an echo-only pause, a pause before the interruption, or no pause by 500 ms. It measures input samples through the first virtual playback stop. Frame processing time is reported separately. On the development machine the worst run had a 2.45 ms frame P95 and an individual frame reached 39.56 ms, exceeding the 20 ms input interval. This test does not measure acoustic tails, browser AEC, semantic cancellation or live speaker diversity.

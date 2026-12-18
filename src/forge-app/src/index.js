@@ -1,5 +1,5 @@
 import {voiceLink,receive} from './voiceLink.js';
-import { relayReview, meetingIssue, meetingChoices, meetingEvidence, handoff } from './relayService.js';
+import { relayReview, meetingIssue, meetingChoices, meetingEvidence, handoff, withdrawHandoff } from './relayService.js';
 import { kvs } from '@forge/kvs';
 import { relayBrief } from './relayBrief.js';
 /**
@@ -111,6 +111,7 @@ export const resolver = makeResolver({
   postRelay: guard(req => relayReview(jiraClient(), meetingIssue(req.context, req.payload), req.payload, true, kvs)),
   readHandoff: guard(req => handoff(jiraClient(),kvs,meetingIssue(req.context,req.payload),req.context.accountId)),
   acceptHandoff: guard(req => handoff(jiraClient(),kvs,meetingIssue(req.context,req.payload),req.context.accountId,req.payload?.version || '')),
+  withdrawHandoff: guard(req => withdrawHandoff(jiraClient(),kvs,meetingIssue(req.context,req.payload),req.context.accountId,req.payload?.version)),
   getCard: guard(async (req) => {
     const issueKey = req.context?.extension?.issue?.key ?? req.payload?.issueKey;
     const { card } = await buildCardFor(jiraClient(), { issueKey });

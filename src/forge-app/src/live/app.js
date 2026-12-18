@@ -98,7 +98,7 @@ export async function mount({invoke, context}) {
     $('importer').hidden=!!s.turns.length || !key;
     $('events').disabled=active || s.posting;
     $('count').textContent=s.turns.length+(s.turns.length===1?' turn':' turns');
-    $('phase').textContent=s.accepting?'Accepting':s.reading?'Checking handoff':s.posting?'Posting':s.checking?'Checking Jira':s.checked?'Review':s.selected?'Check required':'Waiting';
+    $('phase').textContent=s.withdrawing?'Withdrawing':s.accepting?'Accepting':s.reading?'Checking handoff':s.posting?'Posting':s.checking?'Checking Jira':s.checked?'Review':s.selected?'Check required':'Waiting';
     $('notice').textContent=s.error||s.notice;
     const reply=$('reply');
     reply.replaceChildren();
@@ -152,9 +152,11 @@ export async function mount({invoke, context}) {
       } else if(t.text.length>400) node(el,'small','Shorten the proposal to 400 characters before reviewing.');
     }
     if(!s.selected){
-      if(key && (!s.turns.length || s.receiptTurn)){
+      if(key && (!s.turns.length || s.receiptTurn || (s.receipt && !isDemo))){
+        const earlier=!!s.receipt && !s.receiptTurn;
+        if(earlier)node(review,'p','Local changes do not retire a posted handoff. Check the earlier comment before relying on it.','muted');
         const row=node(review,'div','','row');
-        button(row,s.reading?'Checking handoff…':s.receiptTurn?'Check posted handoff':'Check latest handoff',()=>room.checkHandoff(),s.refreshing || s.reading || s.posting);
+        button(row,s.reading?'Checking handoff…':earlier?'Review earlier handoff':s.receiptTurn?'Check posted handoff':'Check latest handoff',()=>room.checkHandoff(null,earlier),s.refreshing || s.reading || s.posting);
         if(s.handoff){
           const h=s.handoff;
           node(review,'h3',(isDemo?'Simulation · ':'')+'Proposal · Comment '+h.commentId);
@@ -169,6 +171,12 @@ export async function mount({invoke, context}) {
             },active || s.refreshing || !!$('draft').value.trim(),'primary');
             if(active || $('draft').value.trim())node(review,'p','Finish listening and clear any unfinished text before accepting.');
           }else node(review,'p',h.reason);
+          if(h.canWithdraw){
+            const box=node(review,'details','');
+            node(box,'summary','Withdraw this handoff');
+            node(box,'p','This version will no longer be available for acceptance. Any earlier acceptance becomes historical. The Jira comment stays. This cannot be undone.');
+            button(box,'Withdraw handoff · Keep comment '+h.commentId,()=>room.withdraw(h),s.posting || s.refreshing);
+          }
           return;
         }
       }

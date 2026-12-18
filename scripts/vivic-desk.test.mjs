@@ -46,6 +46,21 @@ test('two-path playback stays audible and a competing voice pauses it within fiv
   assert.equal(f.packets.filter(p=>typeof p!=='string').length,25);
 });
 
+test('one sharp transient is ignored but sustained frication pauses a reply',async()=>{
+  const f=setup();
+  f.ui('consent').checked=true;
+  await f.ui('start').onclick();
+  f.receive({clip:'app'});
+  await flush();
+  const burst=()=>Int16Array.from({length:320},(_,i)=>i%2?1800:-1800);
+  f.frame(burst());
+  f.frame(new Int16Array(320));
+  f.frame(burst());
+  assert.deepEqual(f.actions,['start']);
+  f.frame(burst());
+  assert.deepEqual(f.actions,['start','stop']);
+});
+
 test('desk pauses before ASR, resumes an ack, and never restarts a cancelled answer',async()=>{
   const f=setup();
   f.ui('consent').checked=true;
