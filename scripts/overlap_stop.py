@@ -38,26 +38,39 @@ def inspect_turn(audio):
 
 mixed=load(Path(__file__).with_name('stop-mixed.onnx'))
 double=load(Path(__file__).with_name('stop-double.onnx'))
+affirmative=load(Path(__file__).with_name('affirmative.onnx'))
+
+def affirmative_kind(audio):
+    """Classify one aligned turn without letting many shifted windows outvote it."""
+    x=np.asarray(audio,dtype='float32')
+    if x.size<9600:return None
+    onset=np.flatnonzero(abs(x)>max(.008,.05*np.max(abs(x))))
+    if not onset.size:return None
+    x=x[onset[0]:onset[0]+12800]
+    if len(x)<9600:return None
+    window=np.pad(x,(0,12800-len(x)))
+    raw=affirmative.run(None,{'features':features(window[None])})[0][0]
+    p=np.exp(raw-raw.max())
+    p/=p.sum()
+    if p[1]>.90:return 'mixed'
+    if p[2]>(.90 if len(x)<=10240 else .95):return 'solo'
+    return None
 
 def overlap_stop(text,audio):
     if not re.fullmatch(r'(?:yes|yeah)[,.!?]*',text.strip(),re.I):return False
+    kind=affirmative_kind(audio)
+    if kind=='solo':return False
     windows=inspect_turn(audio)
     if windows is None:return False
-    # Votes are monotonic. Stop once both models have four positive
-    # windows. Delay the second model until the first reaches quorum.
-    # Preserve all earlier windows, including those the first model rejected.
-    hits=confirmed=processed=0
-    pending=[]
+    # Require agreement on the SAME crops. A positive onset-aligned turn
+    # can corroborate a crop classifier but cannot cancel playback alone.
+    joint=strong=0
     for start in range(0,len(windows),16):
         batch=features(windows[start:start+16])
-        pending.append(batch)
-        if hits<4:
-            hits+=np.count_nonzero(logits(mixed,batch)>.85)
-        processed+=len(batch)
-        if hits+len(windows)-processed<4:return False
-        if hits<4:continue
-        for earlier in pending:
-            confirmed+=np.count_nonzero(logits(double,earlier)>.94)
-            if confirmed>=4:return True
-        pending.clear()
+        first=logits(mixed,batch)>.85
+        if not first.any() and kind!='mixed':continue
+        second=logits(double,batch)>.94
+        joint+=np.count_nonzero(first & second)
+        strong+=np.count_nonzero(second)
+        if joint>=4 or (kind=='mixed' and strong>=4):return True
     return False

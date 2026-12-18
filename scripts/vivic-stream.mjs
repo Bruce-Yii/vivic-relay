@@ -138,6 +138,13 @@ try{
       detected(at,'keyword',keywordStart(at,keywordFrames));
     });
     lines.on('line',line=>{
+      const ack=line.match(/^quiet-ack (\d+) (\d+)$/);
+      if(ack && desktop && pendingReply && !interrupted && !paused && !fastStop &&
+         Number(ack[2])>questionAt && sent/32>=Number(ack[1]) && sent/32-Number(ack[1])<=120 &&
+         elapsed()<replyUntil){
+        desk.notify({softResume:true});
+        if(timing)console.error('Provisional acknowledgment',ack[1],sent/32);
+      }
       const match=/^overlap-stop (\d+) (\d+)$/.exec(line);
       if(match)detected(Number(match[1]),'overlap',Number(match[2]));
     });

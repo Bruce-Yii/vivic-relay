@@ -33,8 +33,8 @@ try {
   foreach($file in $files){if(!(Test-Path -LiteralPath $file)){throw "Missing $file. See docs/RELAY-SPEECH-TEST.md."}}
   node -e "if(Number(process.versions.node.split('.')[0])<24) process.exit(1)"
   if($LASTEXITCODE){throw 'Node.js 24 or newer required.'}
-  python -c "import websockets, numpy, sherpa_onnx, faster_whisper"
-  if($LASTEXITCODE){throw 'Check the speech dependencies.'}
+  python -c "import sys;sys.path.insert(0,'scripts');import websockets, numpy, sherpa_onnx, faster_whisper, stop_score, overlap_stop"
+  if($LASTEXITCODE){throw 'Check the speech dependencies and local ONNX files before pairing.'}
   if($Mode -in @('Mic','Check')){
     python -c "import sys;sys.path.insert(0,'work/relay-mic');import sounddevice"
     if($LASTEXITCODE){throw 'Install sounddevice in work/relay-mic first.'}

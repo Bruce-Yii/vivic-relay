@@ -1,6 +1,6 @@
 # VIVIC Relay and Context Card for Jira — installation and test guide
 
-> **Production 2.17.0** was tested from both entry points on the existing
+> **Production 2.18.0** was tested from both entry points on the existing
 > demo site. A fresh installation on another site remains unverified.
 
 ## Install from the competition entry

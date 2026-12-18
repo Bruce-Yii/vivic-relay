@@ -13,7 +13,7 @@ import numpy as np
 import websockets
 from faster_whisper import WhisperModel
 from faster_whisper.vad import get_speech_timestamps, VadOptions
-from overlap_stop import overlap_stop
+from overlap_stop import overlap_stop, affirmative_kind
 from short_turn import decode_turn
 
 root = Path(__file__).resolve().parents[1] / "work"
@@ -84,6 +84,7 @@ async def session(ws):
     control = ""
     checked_ack = detected_ack = False
     ack_word = ""
+    ack_reviewed = ack_released = False
     async for msg in ws:
         if not isinstance(msg, bytes):
             if msg != "EOS":
@@ -129,12 +130,41 @@ async def session(ws):
             previous = partial
         if re.fullmatch(r'(?:yes|yeah)[,.!?]*',partial,re.I):
             ack_word=partial
+        # The original decoder still owns the final transcript. A quiet,
+        # isolated acknowledgment can release only the desk's temporary hold.
+        if (not ack_reviewed and not detected_ack and not control and
+                onset is not None and 800*32<=total-onset<=1200*32 and
+                np.mean(np.frombuffer(pcm[-3840:],'<i2').astype(np.float32)**2)<380**2):
+            ack_reviewed=True
+            offset=max(0,onset-120*32-(total-len(pcm)))
+            sample=np.frombuffer(pcm[offset:],'<i2').astype(np.float32)/32768
+            kind=affirmative_kind(sample)
+            # The first 640 ms can cut the word short. Check the complete
+            # short phrase once if the onset model recognizes an affirmative.
+            if not ack_word and kind and threads>1 and not partial:
+                word=early_stop(sample)
+                if word in {'yes','yeah'}:ack_word=word
+            if ack_word and kind=='mixed' and await asyncio.to_thread(overlap_stop,ack_word,sample):
+                detected_ack=True
+                print('overlap-stop',total//32,onset//32,flush=True)
+            elif ack_word and kind=='solo' and (not partial or re.fullmatch(r'(?:yes|yeah)[,.!?]*',partial,re.I)):
+                ack_released=True
+                print('quiet-ack',total//32,onset//32,flush=True)
         if not detected_ack and not checked_ack and onset is not None and total-onset>=1000*32 and ack_word:
             checked_ack=True
             offset=max(0,onset-160*32-(total-len(pcm)))
             sample=np.frombuffer(pcm[offset:],"<i2").astype(np.float32)/32768
             detected_ack=await asyncio.to_thread(overlap_stop,ack_word,sample)
             if detected_ack:print('overlap-stop',total//32,onset//32,flush=True)
+            elif (not ack_released and not control and
+                  re.fullmatch(r'(?:yes|yeah)[,.!?]*',partial,re.I) and
+                  np.mean(sample[-3200:]**2)<.0001 and
+                  affirmative_kind(sample)!='mixed'):
+                # The live partial still says Yes after a full second.
+                # No overlap evidence, no control and 200 ms of quiet.
+                # This releases only a soft pause, never the transcript.
+                ack_released=True
+                print('quiet-ack',total//32,onset//32,flush=True)
         if total - checked < 5120:
             continue
         checked = total
@@ -152,6 +182,7 @@ async def session(ws):
                 fallback, control = None, ""
                 checked_ack = detected_ack = False
                 ack_word = ""
+                ack_reviewed = ack_released = False
             continue
         span = spans[0]
         end = span["end"]
@@ -185,6 +216,7 @@ async def session(ws):
         previous = ""
         checked_ack = detected_ack = False
         ack_word = ""
+        ack_reviewed = ack_released = False
         if fallback:
             fallback.cancel()
         fallback, control = None, ""

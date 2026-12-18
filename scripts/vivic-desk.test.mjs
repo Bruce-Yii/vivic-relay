@@ -79,6 +79,29 @@ test('speech after a partial cancellation does not hold the next answer',async()
   assert.deepEqual(f.actions,['start','stop','start','stop']);
 });
 
+test('a provisional Yes needs quiet and cannot undo Pause or Stop',async()=>{
+  const f=setup();
+  f.ui('consent').checked=true;
+  await f.ui('start').onclick();
+  f.receive({clip:'app'});
+  await flush();
+  const quiet=()=>{for(let i=0;i<6;i++)f.frame(new Int16Array(320));};
+  for(let i=0;i<5;i++)f.frame();
+  f.receive({softResume:true});
+  assert.deepEqual(f.actions,['start','stop']);
+  quiet();
+  f.receive({softResume:true});
+  f.receive({softResume:true});
+  assert.deepEqual(f.actions,['start','stop','start']);
+  f.receive({paused:true});
+  for(let i=0;i<5;i++)f.frame();
+  quiet();
+  f.receive({softResume:true});
+  f.receive({cancel:true});
+  f.receive({softResume:true});
+  assert.deepEqual(f.actions,['start','stop','start','stop']);
+});
+
 test('low level reflections cannot pause a reply, foreground voice can',async()=>{
   const f=setup();
   f.ui('consent').checked=true;

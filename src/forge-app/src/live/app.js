@@ -3,6 +3,33 @@ import {makeRoom} from './room.js';
 import {localVoice,speechBlocked} from './voice.js';
 import {answer} from './dialogue.js';
 
+// A cold Forge connection can still finish after the help message appears.
+// Let the original request finish and never start a second read on a timer.
+export async function waitForJira(load, ui){
+  const hint=setTimeout(()=>{
+    ui('startupHelp').textContent='Still waiting for Jira. You can keep waiting, retry, or open More actions → VIVIC Relay meeting on an issue.';
+    ui('retry').hidden=false;
+  },8000);
+  try{return await load();}
+  finally{
+    clearTimeout(hint);
+    ui('retry').hidden=true;
+    ui('startupHelp').textContent='Your meeting starts after the work item is confirmed.';
+  }
+}
+
+export function meetingRequest(invoke,name,data){
+  // A timed-out write could still commit. Keep both write paths locked
+  // until their real response arrives and never retry them automatically.
+  if(!['meetingEvidence','readHandoff','reviewRelay'].includes(name))return invoke(name,data);
+  let timer;
+  const pending=invoke(name,data);
+  const timeout=new Promise(resolve=>{
+    timer=setTimeout(()=>resolve({ok:false,message:'Jira took too long. Check the proposal again.'}),15000);
+  });
+  return Promise.race([pending,timeout]).finally(()=>clearTimeout(timer));
+}
+
 export async function mount({invoke, context}) {
   const $ = id => document.getElementById(id);
   function node(parent,tag,text,cls='') {
@@ -192,7 +219,7 @@ export async function mount({invoke, context}) {
       if(!['checking','listening'].includes(audio) && !$('draft').value.trim() && state.checked===snapshot){voice.stopAudio();room.post(snapshot);}
     },active || drafting || s.posting || s.refreshing,'primary');
   }
-  const room=makeRoom((name,data)=>invoke(name,{...data,issueKey:key}),render,voice.stopAudio);
+  const room=makeRoom((name,data)=>meetingRequest(invoke,name,{...data,issueKey:key}),render,voice.stopAudio);
   const link=liveLink({invoke,room,voice,view:()=>state,
     show(message,active){
       paired=active;
@@ -288,7 +315,7 @@ export async function mount({invoke, context}) {
   });
   $('retry').onclick=()=>window.location.reload();
   try {
-    const ctx=await context();
+    const ctx=await waitForJira(context,$);
     key=ctx.extension?.issue?.key;
     isDemo=!!ctx.simulated;
     $('pairing').hidden=isDemo;
@@ -296,7 +323,7 @@ export async function mount({invoke, context}) {
       const project=ctx.extension.project.key;
       $('key').textContent=project+' · Loading work items…';
       $('startupTitle').textContent='Loading work items…';
-      const result=await invoke('meetingChoices',{});
+      const result=await waitForJira(()=>invoke('meetingChoices',{}),$);
       if(!result?.ok)throw Error();
       $('chooser').hidden=!result.issues.length;
       $('startupTitle').textContent=result.issues.length?'Choose a work item to begin':'No visible open work items';

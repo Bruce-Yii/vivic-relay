@@ -185,3 +185,45 @@ test('missing native playback falls back once and late events cannot restart it'
   assert.equal(clips[0].paused,true);
   assert.deepEqual(phases,['summary','cancelled']);
 });
+
+test('slow Jira reads offer recovery without duplicate calls or stale prompts',async t=>{
+  const {waitForJira}=await import('../src/live/app.js');
+  t.mock.timers.enable({apis:['setTimeout']});
+  const controls={retry:{hidden:true},startupHelp:{textContent:''}};
+  const ui=id=>controls[id];
+  let resolve,calls=0;
+  const read=waitForJira(()=>{calls++;return new Promise(done=>{resolve=done;});},ui);
+  t.mock.timers.tick(7999);
+  assert.equal(controls.retry.hidden,true);
+  t.mock.timers.tick(1);
+  assert.equal(controls.retry.hidden,false);
+  assert.match(controls.startupHelp.textContent,/More actions/);
+  assert.equal(calls,1);
+  resolve('ready');
+  assert.equal(await read,'ready');
+  assert.equal(controls.retry.hidden,true);
+  await assert.rejects(waitForJira(async()=>{throw Error('offline');},ui),/offline/);
+  controls.startupHelp.textContent='Retry';
+  t.mock.timers.tick(9000);
+  assert.equal(controls.startupHelp.textContent,'Retry');
+});
+
+test('a stalled read releases the room, a late result stays retired and writes stay locked',async t=>{
+  const {meetingRequest}=await import('../src/live/app.js');
+  t.mock.timers.enable({apis:['setTimeout']});
+  let state,first;
+  const client=()=>new Promise(resolve=>{first=resolve;});
+  const room=makeRoom((name,data)=>meetingRequest(client,name,data),s=>state=s,()=>{});
+  const request=room.refresh();
+  t.mock.timers.tick(15000);
+  await request;
+  assert.equal(state.refreshing,false);
+  assert.match(state.sourceError,/Refresh/);
+  first({ok:true,sourceId:'expired',evidence:{owner:'stale'}});
+  await Promise.resolve();
+  assert.equal(state.evidence,null);
+  for(const name of ['postRelay','acceptHandoff']){
+    const pending=new Promise(()=>{});
+    assert.equal(meetingRequest(()=>pending,name,{}),pending);
+  }
+});

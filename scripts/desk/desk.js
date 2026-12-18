@@ -167,6 +167,11 @@ ws.onmessage=({data})=>{
     if(paused)pauseReply();else playReply();
   }
   if(event.resume){near=false;hot=strong=0;playReply();}
+  // A provisional acknowledgment can only release a speculative pause.
+  // Keep explicit Pause, a newer foreground voice and a cancelled source intact.
+  if(event.softResume && near && quiet>=6 && !paused && reply && !reply.source){
+    near=false;hot=strong=0;playReply();
+  }
   if(event.clip)void summary(event.clip);
   if(event.ready){
     lastBeat=Date.now();

@@ -6,8 +6,9 @@ from pathlib import Path
 import sys
 causal="--causal" in sys.argv
 streaming="--streaming" in sys.argv
+affirmative="--affirmative" in sys.argv
 double="--double" in sys.argv
-mixed=streaming or causal or double or "--mixed" in sys.argv
+mixed=affirmative or streaming or causal or double or "--mixed" in sys.argv
 context="--context" in sys.argv
 import hashlib, io, zipfile
 import numpy as np
@@ -16,7 +17,7 @@ import torch
 from torch import nn
 from stop_features import features
 
-seed=307 if streaming else 71 if mixed else 47
+seed=401 if affirmative else 307 if streaming else 71 if mixed else 47
 torch.manual_seed(seed)
 torch.set_num_threads(4)
 rng=np.random.default_rng(seed)
@@ -33,8 +34,8 @@ for p in sorted(z.namelist()):
     active=np.flatnonzero(abs(wav)>.045)
     if not len(active):continue
     bucket=int(hashlib.sha1(who.encode()).hexdigest()[:4],16)%10
-    if streaming and bucket==0:continue
-    test=bucket==(1 if streaming else 0)
+    if (streaming or affirmative) and bucket==0:continue
+    test=bucket==(1 if streaming or affirmative else 0)
     groups[int(test)][{'stop':1,'yes':2}.get(word,0)].append(wav[active[0]:])
 # Mix non-command meeting phrases as negatives, including acknowledgments.
 from scipy.signal import resample_poly
@@ -43,7 +44,7 @@ for path in sorted((root/'work/relay-speech').glob('*.wav')):
     if path.stem.endswith('-7'):continue
     wav,rate=sf.read(path)
     neg.append(resample_poly(wav,16000,rate))
-if streaming and len(neg)!=14:
+if (streaming or affirmative) and len(neg)!=14:
     raise SystemExit('Expected 14 meeting negatives. Prepare work/relay-speech with scripts/synthesize-relay.ps1.')
 print([list(map(len,g)) for g in groups],flush=True)
 
@@ -56,6 +57,22 @@ def batch(g,n):
         x[i,s:s+len(a)]+=v*a[:12800-s]
     for i,k in enumerate(y):
         start=rng.integers(0,5200)
+        if affirmative:
+            # One onset-aligned window. Separate an isolated Yes (2) from
+            # Stop over Yes (1) and unrelated words or phrases (0).
+            start=rng.integers(-480,960)
+            if k==0 and rng.random()<.25:
+                a=neg[rng.integers(len(neg))]
+                t=rng.integers(0,max(1,len(a)-6400))
+                x[i,:len(a[t:t+12800])]=a[t:t+12800]
+            elif k==0:
+                put(i,0,start,rng.uniform(.35,1.1))
+                if rng.random()<.5:put(i,2,start+rng.integers(0,4000),.6)
+            else:
+                put(i,2,start,rng.uniform(.35,1.05))
+                if k==1:put(i,1,start+rng.integers(-400,4800),rng.uniform(.35,1.05))
+            x[i,rng.integers(9600,14401):]=0
+            continue
         if streaming:
             # Classify the trailing PCM during an unfinished turn. Include
             # partial acknowledgments as negatives, not just whole words.
@@ -124,7 +141,7 @@ def batch(g,n):
         x=x.clip(-1,1)
         gains=10**rng.uniform(-5,-1.7,(n,1))
         x+=rng.standard_normal(x.shape,dtype=np.float32)*gains
-        y=(y==1).astype('int64')
+        if not affirmative:y=(y==1).astype('int64')
     else:x+=rng.normal(0,.002,x.shape).astype('float32')
     return torch.from_numpy(features(x)),torch.from_numpy(y)
 net=nn.Sequential(nn.Conv2d(1,12,5,stride=2,padding=2),nn.BatchNorm2d(12),nn.ReLU(),
@@ -138,7 +155,7 @@ if mixed:
         nn.Conv2d(32,48,3,padding=1),nn.BatchNorm2d(48),nn.ReLU(),
         nn.Conv2d(48,48,3,padding=1),nn.BatchNorm2d(48),nn.ReLU(),
         nn.Conv2d(48,64,3,padding=1),nn.BatchNorm2d(64),nn.ReLU(),
-        nn.AvgPool2d((13,2)),nn.Flatten(),nn.Dropout(.15),nn.Linear(256,2))
+        nn.AvgPool2d((13,2)),nn.Flatten(),nn.Dropout(.15),nn.Linear(256,3 if affirmative else 2))
 opt=torch.optim.AdamW(net.parameters(),lr=.003)
 val,targets=batch(groups[1],600)
 last=1400 if mixed else 600
@@ -156,7 +173,11 @@ for step in range(last+1):
         with torch.no_grad():
             p=net(val).softmax(1)[:,1]
             print(step, (p[targets==1]>.85).float().mean().item(),(p[targets!=1]>.85).float().mean().item(),flush=True)
-        if streaming and step==last:
+        if affirmative:
+            if step==last:
+                torch.onnx.export(net,x[:1],str(root/'work/affirmative.onnx'),
+                                  opset_version=17,dynamo=False,input_names=['features'])
+        elif streaming and step==last:
             torch.onnx.export(net,x[:1],str(root/'work/stop-streaming.onnx'),
                               opset_version=17,dynamo=False,dynamic_axes={'pcm':{0:'batch'}},
                               input_names=['pcm'])
