@@ -125,10 +125,17 @@ try{
         return;
       }
       if(timing)console.error('Timing',Date.now(),kind,at,sent/32);
-      if(!desktop || !pendingReply || at<=questionAt || elapsed()>=replyUntil || fastStop)return;
+      if(!desktop || at<=questionAt)return;
+      // A spoken Stop can finish before the preceding question has even
+      // reached the desk. Retire older finals without inventing a playback
+      // command or cancelling a question that includes this word.
+      if(!pendingReply || elapsed()>=replyUntil || fastStop){
+        stopAt=Math.max(stopAt,from);
+        return;
+      }
       // Only yield the floor. Keep the original words for the final transcript.
       generation++;
-      stopAt=at;
+      stopAt=Math.max(stopAt,at);
       // A partial transcript can already have cancelled this same reply.
       desk.notify({cancel:!interrupted,partial:'Stop detected'});
       fastStop=interrupted=true;

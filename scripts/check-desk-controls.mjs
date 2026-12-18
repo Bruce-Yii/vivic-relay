@@ -22,8 +22,25 @@ const speech=spawnSync('powershell.exe',['-NoProfile','-NonInteractive','-Comman
   }finally{$s.Dispose()}
 `],{windowsHide:true});
 assert.equal(speech.status,0,speech.stderr?.toString());
-const bytes=readFileSync('work/desk-controls.wav');
+const gap=process.argv[2];
+if(gap!==undefined)assert.ok(['540','580'].includes(gap),'Expected a Stop gap of 540 or 580 ms');
+let bytes=readFileSync('work/desk-controls.wav');
 const offset=bytes.indexOf('data',36)+8; assert.ok(offset===44||offset===46);
+if(gap){
+  // Keep the same question and Stop, including any quiet syllables inside
+  // either phrase. Find the six phrases from their long synthesis pauses.
+  const spans=[];
+  for(let pos=offset;pos+640<=bytes.length;pos+=640){
+    let energy=0;
+    for(let i=pos;i<pos+640;i+=2)energy+=bytes.readInt16LE(i)**2;
+    if(energy<=320*32768**2*.0001)continue;
+    if(!spans.length||pos-spans.at(-1).end>600*32)spans.push({start:pos});
+    spans.at(-1).end=pos+640;
+  }
+  assert.equal(spans.length,6,'Expected six distinct David phrases');
+  bytes=Buffer.concat([bytes.subarray(0,spans[0].end),Buffer.alloc(Number(gap)*32),
+    bytes.subarray(spans[5].start,spans[5].end+60*32),Buffer.alloc(3000*32)]);
+}
 const messages=[],commands=[];
 let stoppedAt;
 async function* frames(){
@@ -67,9 +84,15 @@ await sleep(100); // Also observe callbacks still pending when the stream drains
 assert.ok(Number.isInteger(stoppedAt),'missing stop command');
 assert.ok(!messages.slice(stoppedAt).some(m=>m.clip),'late reply after stop');
 console.error(messages.filter(m=>m.text||m.clip),commands);
-assert.deepEqual(messages.filter(m=>'paused' in m).map(m=>m.paused),[true,false]);
-const late=messages.some(m=>m.label==='Question cancelled');
-assert.deepEqual(messages.filter(m=>m.text).map(m=>m.label),
-  ['Jira · blockers','Playback paused','ack','Resume requested',late?'Question cancelled':'Jira · owner','control']);
-assert.deepEqual(messages.filter(m=>m.clip).map(m=>m.clip),late?['blocked']:['blocked','person']);
-assert.deepEqual(commands.filter(c=>c!=='interrupt'),late?['blockers','stop']:['blockers','owner','stop']);
+if(gap){
+  assert.deepEqual(commands,['stop']);
+  assert.deepEqual(messages.filter(m=>m.clip),[]);
+  assert.deepEqual(messages.filter(m=>m.text).map(m=>m.label),['Question cancelled','control']);
+}else{
+  assert.deepEqual(messages.filter(m=>'paused' in m).map(m=>m.paused),[true,false]);
+  const late=messages.some(m=>m.label==='Question cancelled');
+  assert.deepEqual(messages.filter(m=>m.text).map(m=>m.label),
+    ['Jira · blockers','Playback paused','ack','Resume requested',late?'Question cancelled':'Jira · owner','control']);
+  assert.deepEqual(messages.filter(m=>m.clip).map(m=>m.clip),late?['blocked']:['blocked','person']);
+  assert.deepEqual(commands.filter(c=>c!=='interrupt'),late?['blockers','stop']:['blockers','owner','stop']);
+}
