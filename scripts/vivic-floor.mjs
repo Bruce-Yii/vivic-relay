@@ -30,3 +30,20 @@ export function overlapControl(text,kind,start,end,hits){
   if(shouldRevise(text,kind)||/[?？]/u.test(text))return false;
   return /^(?:[a-z]+[, ]+)?(?:yes|yeah)[.!]?$/iu.test(text.trim());
 }
+
+// Deduplicate only across the two acoustic detectors, inside the same
+// observed speech interval. A new utterance needs no fixed cooldown.
+export function stopEvidence(){
+  const hits=[],spans=[];
+  return {hits,record(kind,at,start){
+    if(kind==='keyword'){
+      hits.push(at);
+      if(hits.length>32)hits.shift();
+      return !spans.some(([from,to])=>at>=from&&at<=to);
+    }
+    if(!Number.isFinite(start)||start<0||start>at)return false;
+    spans.push([start,at]);
+    if(spans.length>32)spans.shift();
+    return !hits.some(t=>t>=start&&t<=at);
+  }};
+}

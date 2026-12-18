@@ -17,7 +17,7 @@ const {loadConfig}=await import(`../work/vivic-live/${revision}/src/config.ts`);
 const {RealtimeSession}=await import(`../work/vivic-live/${revision}/src/session.ts`);
 const {LocalStreamingAsr}=await import(`../work/vivic-live/${revision}/src/providers/localSpeech.ts`);
 const fastControl=revision==='vivic-live'?null:(await import(`../work/vivic-live/${revision}/src/controls.ts`)).classifyFastControl;
-import {likelyReply,shouldRevise,delayedAck,overlapControl} from './vivic-floor.mjs';
+import {likelyReply,shouldRevise,delayedAck,overlapControl,stopEvidence} from './vivic-floor.mjs';
 import {makeRoom} from '../src/forge-app/src/live/room.js';
 import {readMeeting} from '../src/forge-app/src/core/meeting.js';
 
@@ -98,7 +98,7 @@ try{
   let state,partial=0,sent=0;
   const rows=[],events=[],errors=[],requests=[];
   let finalStart=0,finalEnd=0,stopAt=0;
-  const keywordHits=[];
+  const stops=stopEvidence();
   const superseded=()=>finalEnd>0 && finalEnd<stopAt;
   const room=makeRoom(async action=>{
     assert.equal(action,'meetingEvidence');
@@ -114,13 +114,13 @@ try{
   let pendingReply=false,interrupted=false,replyUntil=0;
   let fastStop=false,questionAt=0,generation=0,paused=false;
   if(keyword){
-    const detected=(at,kind)=>{
+    const detected=(at,kind,from)=>{
       if(!Number.isFinite(at)||desk?.ended||sent/32-at>(kind==='keyword'?300:1800))return;
-      if(timing)console.error('Timing',Date.now(),kind,at,sent/32);
-      if(kind==='keyword'){
-        keywordHits.push(at);
-        if(keywordHits.length>32)keywordHits.shift();
+      if(!stops.record(kind,at,from)){
+        if(timing)console.error('Corroborated stop',kind,at,sent/32);
+        return;
       }
+      if(timing)console.error('Timing',Date.now(),kind,at,sent/32);
       if(!desktop || !pendingReply || at<=questionAt || elapsed()>=replyUntil || fastStop)return;
       // Only yield the floor. Keep the original words for the final transcript.
       generation++;
@@ -131,7 +131,8 @@ try{
     };
     createInterface({input:keyword.stdout}).on('line',line=>detected(Number(line),'keyword'));
     lines.on('line',line=>{
-      if(/^overlap-stop \d+$/.test(line))detected(Number(line.split(' ')[1]),'overlap');
+      const match=/^overlap-stop (\d+) (\d+)$/.exec(line);
+      if(match)detected(Number(match[1]),'overlap',Number(match[2]));
     });
   }
   const voiced=[];
@@ -199,7 +200,7 @@ try{
         desk.notify({text:row.text,label:row.kind==='question'?'Question cancelled':row.kind});
         return;
       }
-      const audioStop=overlapControl(row.text,row.kind,finalStart,finalEnd,keywordHits);
+      const audioStop=overlapControl(row.text,row.kind,finalStart,finalEnd,stops.hits);
       if(audioStop){
         row.playback='stop';
         e={...e,data:{...e.data,playback:'stop'}};

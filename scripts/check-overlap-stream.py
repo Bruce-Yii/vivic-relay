@@ -52,7 +52,8 @@ with subprocess.Popen(['node','scripts/vivic-stream.mjs','--stdin','--timing','-
         missed=sorted(set(range(pairs))-set(indices))
         false_hits=[i-pairs for i in indices if i>=pairs]
         print('overlap',pairs-len(missed),'/',pairs,'missed',missed)
-        print('yes-only triggers',false_hits,'duplicates',len(indices)-len(delays))
+        print('yes-only triggers',false_hits,'duplicates',len(indices)-len(delays),
+              'corroborations merged',logs.count(b'Corroborated stop'))
         matched={k:v for k,v in delays.items() if k<pairs}
         print('first event from stop onset, stream ms',matched)
         if matched:print('median ms',np.median(list(matched.values())))

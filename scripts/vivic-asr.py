@@ -88,7 +88,7 @@ async def session(ws):
             if word in {"yes","yeah"}:
                 ack_word=word
                 detected_ack=await asyncio.to_thread(overlap_stop,word,first)
-                if detected_ack:print("overlap-stop",total//32,flush=True)
+                if detected_ack:print("overlap-stop",total//32,onset//32,flush=True)
             if control:
                 await ws.send(json.dumps(dict(key=str(seq), text=control, definite=False)))
         if probe_budget and onset is not None and not detected_ack and not control and not ack_word and fallback is None and total-onset >= 800*32:
@@ -112,7 +112,7 @@ async def session(ws):
             offset=max(0,onset-160*32-(total-len(pcm)))
             sample=np.frombuffer(pcm[offset:],"<i2").astype(np.float32)/32768
             detected_ack=await asyncio.to_thread(overlap_stop,ack_word,sample)
-            if detected_ack:print('overlap-stop',total//32,flush=True)
+            if detected_ack:print('overlap-stop',total//32,onset//32,flush=True)
         if total - checked < 5120:
             continue
         checked = total
@@ -142,7 +142,7 @@ async def session(ws):
         text = await asyncio.to_thread(decode, audio[span["start"]:end])
         probe_budget = asyncio.get_running_loop().time() - before < .45
         if not detected_ack and overlap_stop(text,audio[span["start"]:end+2400]):
-            print('overlap-stop',total//32,flush=True)
+            print('overlap-stop',total//32,base + span["start"]//16,flush=True)
         if text:
             await ws.send(json.dumps(dict(key=str(seq), text=text, definite=True,
                                            start_ms=base + span["start"]//16, end_ms=base + end//16)))

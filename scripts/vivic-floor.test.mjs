@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {likelyReply,shouldRevise,delayedAck,overlapControl} from './vivic-floor.mjs';
+import {likelyReply,shouldRevise,delayedAck,overlapControl,stopEvidence} from './vivic-floor.mjs';
 
 test('readback templates do not become corrections, but explicit takeovers still win',()=>{
   assert.ok(likelyReply('This issue is assigned to an application account. Assign a person and review the new version before handing off.','owner'));
@@ -36,4 +36,17 @@ test('an overlapping stop needs an in-span keyword and never replaces business s
     assert.equal(overlapControl(text,'statement',200,1260,[1040]),false);
   assert.equal(overlapControl('yes','correction',200,1260,[1040]),false);
   assert.equal(overlapControl('yes','ack',200,2500,[1040]),false);
+});
+
+test('two detectors agree on one stop without hiding the next speaker',()=>{
+  const s=stopEvidence();
+  assert.equal(s.record('keyword',640),true);
+  assert.equal(s.record('overlap',1150,200),false);
+  assert.equal(s.record('overlap',1700,1170),true);
+  assert.equal(s.record('keyword',1480),false);
+  assert.equal(s.record('keyword',1710),true);
+  assert.deepEqual(s.hits,[640,1480,1710]);
+  assert.equal(s.record('overlap',1800,1900),false);
+  for(let i=0;i<100;i++)s.record('keyword',2000+i*1000);
+  assert.equal(s.hits.length,32);
 });
