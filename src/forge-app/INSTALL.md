@@ -1,6 +1,7 @@
 # VIVIC Relay and Context Card for Jira — installation and test guide
 
-> **Production 2.21.0** checks for a known comment permission denial before reserving a proposal.
+> **Production 2.22.0** rejects edited proposal comments, even if their original text is restored.
+> Production 2.21.0 checks for a known comment permission denial before reserving a proposal.
 > Production 2.20.0 lets authors withdraw an outdated proposal after rechecking Jira.
 > On 2.19.0, cancelling withdrawal
 > in the issue panel left the original proposal visible in the meeting.

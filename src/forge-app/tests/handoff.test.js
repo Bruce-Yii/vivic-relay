@@ -4,7 +4,7 @@ import {relayReview,handoff} from '../src/relayService.js';
 import {makeRoom} from '../src/live/room.js';
 import {badIssue} from './fixtures.js';
 
-async function setup({fail=false,author='host',accountType='atlassian'}={}){
+async function setup({fail=false,author='host',accountType='atlassian',id='102'}={}){
   const issue=badIssue(),db=new Map();
   issue.fields.assignee=accountType===null?null:{accountId:'qa',displayName:'Sam',accountType};
   let comment,writes=0;
@@ -21,7 +21,7 @@ async function setup({fail=false,author='host',accountType='atlassian'}={}){
     addComment:async(key,body)=>{
       writes++;
       issue.fields.updated='2026-12-18T00:00:00Z';
-      comment={body,id:'102',author:{accountId:author},updated:issue.fields.updated};
+      comment={body,id,author:{accountId:author},created:issue.fields.updated,updated:issue.fields.updated};
       return comment.id;
     }};
   const plan='Android 5%, pause at 1% errors';
@@ -296,7 +296,7 @@ test('refresh invalidates the old accept button and never selects a replacement 
   await room.checkHandoff();
   const first=state.handoff;
   assert.ok(first.canAccept);
-  f.comment.updated='2026-12-19T04:00:00Z';
+  f.invoke=(await setup({id:'103'})).invoke;
   const updating=room.refresh();
   assert.equal(state.handoff,null);
   await updating;
@@ -432,7 +432,7 @@ test('an in-flight readback by the initiator is dropped when the version is repl
   const room=makeRoom(()=>++reads===1?late.promise:f.invoke('host'),s=>state=s,()=>{});
   const reading=room.checkHandoff();
   assert.equal(state.reading,true);
-  f.comment.updated='2026-12-19T04:00:00Z';
+  f.invoke=(await setup({id:'103'})).invoke;
   room.deskRevision();
   assert.equal(state.reading,false);
   late.resolve(stale);

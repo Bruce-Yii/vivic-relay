@@ -11,7 +11,7 @@ test('bundled Rovo action, meeting and panel share the same handoff across two a
   const code=buildSync({entryPoints:[fileURLToPath(new URL('../src/index.js',import.meta.url))],
     bundle:true,platform:'node',format:'cjs',write:false,external:['@forge/*']}).outputFiles[0].text;
   const issue=badIssue(), db=new Map(), comments=[];
-  let actor='host',deny=false,mutations=0;
+  let actor='host',deny=false,mutations=0,permissionChecks=0;
   issue.fields.assignee={accountId:'receiver',displayName:'Sam'};
   const kvs={get:async k=>db.get(k),set:async(k,v)=>{
     assert.ok(!db.has(k));
@@ -19,12 +19,16 @@ test('bundled Rovo action, meeting and panel share the same handoff across two a
     db.set(k,v);
   }};
   const requestJira=async(url,init)=>{
+    if(url==='/rest/api/3/mypermissions?issueKey='+issue.key+'&permissions=ADD_COMMENTS'){
+      permissionChecks++;
+      return Response.json({permissions:{ADD_COMMENTS:{havePermission:actor==='host'}}});
+    }
     assert.ok(url.startsWith('/rest/api/3/issue/'+issue.key));
     if(deny)return Response.json({}, {status:403});
     if(init.method==='POST'){
       mutations++;
       issue.fields.updated='2026-12-19T00:00:00Z';
-      comments.unshift({...JSON.parse(init.body),id:'325',author:{accountId:actor},updated:issue.fields.updated});
+      comments.unshift({...JSON.parse(init.body),id:'325',author:{accountId:actor},created:issue.fields.updated,updated:issue.fields.updated});
       return Response.json(comments[0]);
     }
     if(url.includes('/comment')){
@@ -48,7 +52,13 @@ test('bundled Rovo action, meeting and panel share the same handoff across two a
   assert.equal((await readRelayHandoff(question)).handoffStatus,'unverified');
   const plan='Android at 5%';
   const preview=await call('reviewRelay',{plan});
+  assert.equal(permissionChecks,0);
+  actor='observer';
+  assert.equal((await call('postRelay',{plan,revision:preview.revision})).kind,'forbidden');
+  assert.equal(mutations,0);
+  actor='host';
   const posted=await call('postRelay',{plan,revision:preview.revision});
+  assert.equal(permissionChecks,2);
   assert.equal(posted.indexed,true);
   const host=await call('readHandoff');
   assert.equal(host.canAccept,false);

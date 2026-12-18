@@ -3,6 +3,7 @@ const ws=new WebSocket('ws://'+location.host+'/'+document.querySelector('meta[na
 const bars=Array.from({length:48},()=>$('meter').appendChild(document.createElement('i')));
 let ctx,stream,node,closed=false,ready=false,busy=false,muted=false,frames=0,turns=0,lastBeat=Date.now();
 let lastForegroundMs=0,weakTail=false;
+let ambient=[],ambientSince=null,ambientEnd=0;
 let reply,hot=0,strong=0,quiet=0,near=false,paused=false;
 const clips=new Map();
 function report(phase){
@@ -240,6 +241,29 @@ function detect(data){
   // Require foreground peaks for speculative pauses. Soft speech still reaches ASR.
   if(reply)reply.fricatives=fricative && !echo?(reply.fricatives||0)+1:0;
   const peak=!echo && (power/pcm.length>2200**2 || fricative);
+  // Learn only from consecutive low-level frames before a speaker takes
+  // the floor. Never adapt the baseline to their speech or to playback.
+  if(!loud||echo)ambient=[];
+  else{
+    const level=power/pcm.length,texture=edge/power;
+    if(!near && !strong){
+      if(frames-ambientEnd>6)ambient=[];
+      if(level<=950**2 && texture>0){
+        if(frames!==ambientEnd+1)ambient=[];
+        ambient.push([level,texture]);
+        ambientEnd=frames;
+        if(ambient.length>6)ambient.shift();
+      }
+    }
+    let matches=false;
+    if(near && ambient.length===6 && level<=950**2){
+      const base=ambient.reduce((v,x)=>v+x[0],0)/6;
+      const shape=ambient.reduce((v,x)=>v+x[1],0)/6;
+      matches=level>=base/2 && level<=base*2 && texture>=shape/4 && texture<=shape*4;
+    }
+    if(matches)ambientSince??=frames*20-20;
+    else ambientSince=null;
+  }
   if(peak)strong++;
   if(quiet>=4)strong=0;
   // The recognizer and desk count the same 20 ms input frames. Remember
@@ -304,7 +328,11 @@ ws.onmessage=({data})=>{
   // Allow a single low-energy trailing frame after a settled final only.
   const settledTail=weakTail && quiet>=6 && Number.isFinite(event.throughMs) &&
     event.throughMs>=lastForegroundMs-20 && event.throughMs<lastForegroundMs;
-  if(event.resume && (current||settledTail)){near=false;hot=strong=0;playReply();}
+  // The same background must already have returned before the transcript
+  // ended. Never release a provisional result or speech still in progress.
+  const settledBackground=ambientSince!==null && quiet>=6 && Number.isFinite(event.throughMs) &&
+    event.throughMs>=ambientSince+120 && event.throughMs<lastForegroundMs;
+  if(event.resume && (current||settledTail||settledBackground)){near=false;hot=strong=0;playReply();}
   // A provisional acknowledgment can only release a speculative pause.
   // Keep explicit Pause, a newer foreground voice and a cancelled source intact.
   if(event.softResume && current && near && quiet>=6 && !paused && reply && !reply.source){

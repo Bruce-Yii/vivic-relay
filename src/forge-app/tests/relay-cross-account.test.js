@@ -64,7 +64,7 @@ function world({ assignee = 'qa' } = {}) {
         posts += 1;
         const id = String(100 + posts);
         issue.fields.updated = '2026-12-18T00:0' + posts + ':00.000+0000';
-        comments.push({ id, body: structuredClone(body), author: { accountId }, updated: issue.fields.updated });
+        comments.push({ id, body: structuredClone(body), author: { accountId }, created: issue.fields.updated, updated: issue.fields.updated });
         return id;
       },
     };
@@ -393,4 +393,88 @@ test('known denial leaves the revision immediately available to an authorized ho
   assert.equal(w.db.size, 0);
   assert.equal((await w.propose('host')).ok, true);
   assert.equal(w.posts, 1);
+});
+
+test('restoring the text of a withdrawn comment cannot revive its handoff',async()=>{
+  const w=world();
+  await w.propose('host');
+  const comment=w.comments[0];
+  comment.created=comment.updated;
+  const original=await w.read('host');
+  assert.equal((await withdraw(w,'host',original.version)).withdrawn,true);
+  const body=structuredClone(comment.body);
+  comment.body.content[1].content[0].text='Edited elsewhere';
+  comment.updated='2026-12-19T01:00:00.000+0000';
+  assert.equal((await w.read('qa')).ok,false);
+  comment.body=body;
+  comment.updated='2026-12-19T02:00:00.000+0000';
+  // The comment endpoint can be fresher than the issue read.
+  const view=await w.read('qa');
+  assert.equal(view.ok,false);
+  assert.match(view.message,/withdrew/);
+  assert.equal(view.canAccept,undefined);
+  assert.equal((await w.read('qa',original.version)).ok,false);
+  w.issue.fields.updated=comment.updated;
+  const host=await w.read('host');
+  assert.match(host.message,/withdrew/);
+  assert.equal(host.retirement,undefined);
+  assert.equal(w.slots().length,0);
+  await w.propose('host','Review a new proposal');
+  assert.equal((await w.read('qa')).canAccept,true);
+});
+
+test('an edited comment with matching text needs a fresh proposal even before issue metadata catches up',async()=>{
+  const w=world();
+  await w.propose('host');
+  const original=await w.read('qa');
+  w.comments[0].created=w.comments[0].updated;
+  w.comments[0].updated='2026-12-19T01:00:00.000+0000';
+  assert.equal((await w.read('qa',original.version)).ok,false);
+  const current=await w.read('qa');
+  assert.equal(current.kind,'recheck');
+  assert.equal(current.canAccept,undefined);
+  assert.equal(w.slots().length,0);
+});
+
+test('missing or malformed creation and edit times cannot authorize acceptance',async()=>{
+  for(const field of ['created','updated']){
+    for(const stamp of [undefined,'not-a-date']){
+      const w=world();
+      await w.propose('host');
+      const h=await w.read('qa');
+      w.comments[0][field]=stamp;
+      assert.equal((await w.read('qa',h.version)).ok,false);
+      assert.equal((await w.read('qa')).kind,'recheck');
+      assert.equal(w.slots().length,0);
+    }
+  }
+});
+
+test('an author retry after a lost withdrawal response confirms only the same visible version',async()=>{
+  for(const stale of [false,true]){
+    const w=world();
+    await w.propose('host');
+    if(stale)w.issue.fields.updated='new issue version';
+    const view=await w.read('host');
+    const token=(view.retirement||view).version;
+    const first=await withdraw(w,'host',token);
+    assert.equal(first.withdrawn,true);
+    const count=w.db.size;
+    const set=w.store.set;
+    let attempts=0;
+    w.store.set=async(...args)=>{attempts++;return set(...args);};
+    assert.deepEqual(await withdraw(w,'host',token),first);
+    assert.equal(attempts,0);
+    assert.equal(w.db.size,count);
+    assert.equal((await withdraw(w,'qa',token)).ok,false);
+    assert.equal((await w.read('host')).retirement,undefined);
+    w.denied.add('host');
+    await assert.rejects(withdraw(w,'host',token),/403/);
+    w.denied.clear();
+    w.issue.fields.updated='changed again';
+    assert.equal((await withdraw(w,'host',token)).ok,false);
+    await w.propose('host','A new release plan');
+    assert.equal((await withdraw(w,'host',token)).ok,false);
+    assert.equal((await w.read('qa')).canAccept,true);
+  }
 });

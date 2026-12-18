@@ -352,3 +352,24 @@ test('only a final may cover a single weak frame at a settled speech boundary',a
     assert.deepEqual(f.actions,release?['start','stop','start']:['start','stop']);
   }
 });
+
+test('a settled return to the pre-speech noise floor does not mask a final Yes',async()=>{
+  for(const variant of ['matched','different','rising','new speaker','no history','partial','active']){
+    const f=setup();
+    f.ui('consent').checked=true;
+    await f.ui('start').onclick();
+    f.receive({clip:'app'});
+    await flush();
+    const hum=(freq=.20,amplitude=900)=>Int16Array.from({length:320},(_,j)=>amplitude*Math.sin(j*freq));
+    const silence=()=>new Int16Array(320);
+    for(let i=0;i<8;i++)f.frame(variant==='no history'?silence():hum());
+    for(let i=0;i<8;i++)f.frame();
+    for(let i=0;i<12;i++){
+      const tail=variant==='different'?hum(.9):variant==='rising'?hum(.2,2200):hum();
+      f.frame(variant==='new speaker' && i>=9?new Int16Array(320).fill(5000):tail);
+    }
+    if(variant!=='active')for(let i=0;i<7;i++)f.frame(silence());
+    f.receive({[variant==='partial'?'softResume':'resume']:true,throughMs:480});
+    assert.deepEqual(f.actions,variant==='matched'?['start','stop','start']:['start','stop'],variant);
+  }
+});

@@ -126,12 +126,35 @@ async function resolveHandoff(client,store,key,actor,expected,withdrawing) {
     block.content[0]?.type==='text'?block.content[0].text:null);
   if(digest(lines)!==saved.body || !latest.author?.accountId)return changed(source);
   const owner=raw.fields.assignee?.accountId;
-  const version=digest([raw.id,id,saved.sourceId,saved.body,latest.updated,latest.author.accountId]);
+  // Jira can return a newer comment than the issue snapshot. Restoring
+  // identical text after an edit must not mint a new actionable version.
+  const versionAt=stamp=>digest([raw.id,id,saved.sourceId,saved.body,stamp,latest.author.accountId]);
+  const version=versionAt(latest.updated);
   const slot='relay-accepted-'+version;
   const retired='relay-retired-'+version;
   const withdrawn={...missing,kind:'recheck',
     message:'The proposer withdrew this handoff. Keep the comment as history and review a new proposal.'};
-  if(saved.sourceId!==sourceId){
+  if(!Number.isFinite(Date.parse(latest.created)) || !Number.isFinite(Date.parse(latest.updated)))
+    return changed(source);
+  if(latest.created!==latest.updated){
+    // Retain the original withdrawal notice across edits without accepting
+    // the edited comment or exposing any prior acceptance.
+    if(await store.get('relay-retired-'+versionAt(latest.created)))return withdrawn;
+    return changed(source);
+  }
+  const stale=saved.sourceId!==sourceId;
+  const retirement={commentId:id,canWithdraw:true,stale,
+    version:stale?digest(['withdraw',version,sourceId]):version};
+  if(withdrawing){
+    // Recheck identity and visibility even on retry. Only this private path
+    // can return the original slot or acknowledge a previous withdrawal.
+    if(!actor || actor!==latest.author.accountId)return unavailable;
+    const current=await readSource(client,key);
+    if(current?.sourceId!==sourceId)return unavailable;
+    return {ok:false,retirement:{...retirement,original:version,
+      alreadyWithdrawn:!!(await store.get(retired))?.at}};
+  }
+  if(stale){
     // A changed issue must never revive an acceptance. The author can still
     // retire the original receipt after reviewing a new, withdrawal-only token.
     if(expected!==null)return changed(source);
@@ -139,10 +162,7 @@ async function resolveHandoff(client,store,key,actor,expected,withdrawing) {
     if(!actor || actor!==latest.author.accountId)return changed(source);
     const current=await readSource(client,key);
     if(current?.sourceId!==sourceId)return changed(current);
-    return {...changed(current),retirement:{
-      commentId:id,canWithdraw:true,stale:true,...(withdrawing?{original:version}:{}),
-      version:digest(['withdraw',version,sourceId])
-    }};
+    return {...changed(current),retirement};
   }
   const canAccept=!evidence.appAssignee && !!actor && !!owner && owner===actor && actor!==latest.author.accountId;
   if(expected!==null){
@@ -177,13 +197,15 @@ export async function withdrawHandoff(client,store,key,actor,version) {
   const unavailable={ok:false,message:'Withdrawal unconfirmed. Check the latest handoff.'};
   if(!actor || !version || typeof version!=='string')return unavailable;
   const checked=await resolveHandoff(client,store,key,actor,null,true);
-  const current=checked.ok?checked:checked.retirement;
+  const current=checked.retirement;
   if(!current?.canWithdraw || current.version!==version)return unavailable;
-  const slot='relay-retired-'+(current.original || version);
+  const receipt={ok:true,withdrawn:true,version,commentId:current.commentId};
+  if(current.alreadyWithdrawn)return receipt;
+  const slot='relay-retired-'+current.original;
   try{
     await store.set(slot,{at:new Date().toISOString()},createOnly);
   }catch{
     if(!(await store.get(slot))?.at)return unavailable;
   }
-  return {ok:true,withdrawn:true,version,commentId:current.commentId};
+  return receipt;
 }
