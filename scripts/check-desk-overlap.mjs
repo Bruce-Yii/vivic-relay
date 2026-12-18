@@ -4,14 +4,82 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {registerHooks} from 'node:module';
 import {setTimeout as sleep} from 'node:timers/promises';
-import {setup,deskOnsetMs,deskMetrics,checkResume,stopPlayback} from './desk-fixture.mjs';
+import {setup,deskOnsetMs,deskMetrics,deskTimings,checkResume,stopPlayback} from './desk-fixture.mjs';
 
 const pairs=Number(process.argv[2]);
 const strict=process.argv.includes('--strict');
-assert.ok(Number.isInteger(pairs) && pairs>0 && pairs<=30);
 const pcm=readFileSync(0);
 const rate=32; // bytes / ms
-assert.equal(pcm.length,2*pairs*3000*rate);
+const backgrounds=process.argv.includes('--backgrounds');
+assert.ok(Number.isInteger(pairs) && pairs>0 && (backgrounds?pairs===408:pairs<=30));
+assert.equal(pcm.length,backgrounds?pairs*1000*rate:2*pairs*3000*rate);
+
+async function firstPause(clip,gain){
+  const f=setup();
+  f.ui('consent').checked=true;
+  await f.ui('start').onclick();
+  f.receive({clip:'blocked'});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(f.actions,['start']);
+  for(let pos=0;pos<clip.length;pos+=640){
+    const samples=Int16Array.from({length:320},(_,j)=>gain*clip.readInt16LE(pos+2*j));
+    f.advance(.02);
+    f.frame(samples);
+    if(f.actions.includes('stop'))return (pos+640)/rate;
+  }
+  return null;
+}
+
+async function backgroundSweep(){
+  for(const level of ['original',700]){
+    const holds=[];
+    for(let i=0;i<pairs;i++){
+      const clip=pcm.subarray(i*1000*rate,(i+1)*1000*rate);
+      let energy=0,peak=0;
+      for(let pos=0;pos<clip.length;pos+=2){
+        const x=clip.readInt16LE(pos);
+        energy+=x*x;
+        peak=Math.max(peak,Math.abs(x));
+      }
+      const gain=level==='original'||!peak?1:Math.min(level/Math.sqrt(energy/16000),32767/peak);
+      const pause=await firstPause(clip,gain);
+      if(pause!==null)holds.push({i,pause});
+    }
+    if(process.argv.includes('--trace'))console.log(JSON.stringify(holds));
+    console.log(JSON.stringify({level,clips:pairs,holds:holds.length}));
+  }
+}
+
+// Isolate the speculative local hold from ASR and cancellation. Some Yes
+// partners start first. A hold before Stop is never a keyword detection.
+async function gainSweep(){
+  for(const gain of [1,.5,.25,.125]){
+    const rows=[];
+    for(let i=0;i<pairs;i++){
+      const clip=pcm.subarray(i*3000*rate,(i+1)*3000*rate);
+      const voice=deskOnsetMs(clip,true);
+      const pause=await firstPause(clip,gain);
+      assert.ok(pause===null||pause>=voice,'paused before either voice');
+      rows.push({i,voiceMs:voice,pauseMs:pause,fromStopMs:pause===null?null:pause-400});
+    }
+    const counts={gain,pairs,beforeStop:0,by500:0,late:0,missing:0};
+    for(const {fromStopMs:t} of rows){
+      // A frame ending exactly at the Stop boundary contains none of it.
+      if(t===null)counts.missing++;
+      else if(t<=0)counts.beforeStop++;
+      else if(t<=500)counts.by500++;
+      else counts.late++;
+    }
+    if(process.argv.includes('--trace'))console.log(JSON.stringify(rows));
+    console.log(JSON.stringify(counts));
+  }
+}
+
+if(backgrounds)await backgroundSweep();
+else if(process.argv.includes('--gain-sweep'))await gainSweep();
+else await stream();
+
+async function stream(){
 const wav=readFileSync('work/desk-controls.wav');
 assert.equal(wav.readUInt32LE(24),16000);
 assert.equal(wav.readUInt16LE(22),1);
@@ -63,6 +131,8 @@ globalThis.mockDesk={input:frames(),end(){},notify(m){
   if(m.cancel)record('cancel');
   if(m.clip)record('clip');
   if(m.paused)record('pause');
+  if(m.paused===false)record('explicit-resume-request');
+  if(m.continueHeld)record('continue-held-request');
   // Distinguish a missing transcript from a rejected or late release.
   // Record only timing metadata, never the recognized text.
   if(m.resume||m.softResume){
@@ -119,7 +189,8 @@ for(const [i,at] of onsets.entries()){
   if(reasons.length)errors.push({i,reasons});
   const elapsed=e=>e?Math.round(e.ms-at):null;
   const cancelled=after.find(e=>e.type==='audio-cancelled');
-  results.push({i,expected:i<pairs?'stop':'ack',cancelMs:cancelled?cancelled.ms-at:null,audio,reasons});
+  results.push({i,expected:i<pairs?'stop':'ack',cancelMs:cancelled?cancelled.ms-at:null,
+    pauseMs:after.find(e=>e.type==='audio-paused')?.ms-at,audio,reasons});
   console.log(JSON.stringify({i,offsetMs:offsets[i],expected:i<pairs?'stop':'ack',
     pauseMs:elapsed(after.find(e=>e.type==='audio-paused')),
     resumeMs:elapsed(after.find(e=>e.type==='audio-resumed')),
@@ -128,7 +199,9 @@ for(const [i,at] of onsets.entries()){
     stopMs:elapsed(stops[0]),events:events.map(e=>[e.type,elapsed(e)]),reasons}));
 }
 const metrics=deskMetrics(results,pairs);
+console.log('Virtual timing',JSON.stringify(deskTimings(results)));
 console.log('Stop playback',JSON.stringify(stopPlayback(results)));
 console.log('Virtual desk',JSON.stringify(metrics));
 assert.deepEqual(errors,[]);
 if(strict)assert.ok(metrics.pass,'Virtual desk latency exceeded the target');
+}

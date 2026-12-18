@@ -73,6 +73,7 @@ function playReply(manual=false){
   const item=reply;
   if(!item || !item.buffer || item.source || near || paused || closed)return;
   if(ctx.currentTime-item.received>9){cancelReply(true);return;}
+  item.levels=[];
   const src=item.source=ctx.createBufferSource();
   src.buffer=item.buffer;
   src.connect(ctx.destination);
@@ -258,6 +259,46 @@ async function summary(name){
 }
 // Yield the floor before transcription. An acknowledgment can resume the
 // untouched suffix. A confirmed takeover permanently discards it.
+// A quieter voice may never cross the two-peak gate. Look for a pitched
+// interval with a changing envelope. Never promote it to a semantic Stop.
+function voicedFrame(pcm){
+  // Normalized autocorrelation over one 20 ms frame at 16 kHz.
+  for(let d=40;d<=180;d+=2){
+    let xy=0,xx=0,yy=0;
+    for(let j=d;j<pcm.length;j+=2){
+      const x=pcm[j],y=pcm[j-d];
+      xy+=x*y;xx+=x*x;yy+=y*y;
+    }
+    if(xy>0 && xy*xy>.36*xx*yy)return true;
+  }
+  return false;
+}
+function softVoice(item,pcm,power,texture,foreground){
+  if(!item?.source)return false;
+  const levels=item.levels;
+  if(item.voiceFrame!==frames-1)levels.length=0;
+  item.voiceFrame=frames;
+  if(!foreground || !(texture>.01 && texture<.55)){
+    levels.length=0;
+    return false;
+  }
+  levels.push({power,texture,pitched:voicedFrame(pcm)});
+  if(levels.length>5)levels.shift();
+  if(levels.length<5)return false;
+  let low=Infinity,high=0,smooth=Infinity,rough=0,pitched=0;
+  // Steady broadband noise can change apparent pitch and RMS while
+  // its high-frequency energy remains almost constant.
+  let minEdge=Infinity,rising=false;
+  for(const v of levels){
+    const edge=v.texture*v.power;
+    if(edge>=9*minEdge)rising=true;
+    minEdge=Math.min(minEdge,edge);
+    low=Math.min(low,v.power);high=Math.max(high,v.power);
+    smooth=Math.min(smooth,v.texture);rough=Math.max(rough,v.texture);
+    if(v.pitched)pitched++;
+  }
+  return pitched>=2 && rising && high>=900**2 && high>=low*2 && rough>=smooth*1.4;
+}
 function detect(data){
   const pcm=new Int16Array(data);
   let power=0;
@@ -314,7 +355,9 @@ function detect(data){
     if(matches)ambientSince??=frames*20-20;
     else ambientSince=null;
   }
-  if(peak)strong++;
+  if(!near && strong<2 && softVoice(reply,pcm,power/pcm.length,edge/power,loud && !echo)){
+    strong=2;
+  }else if(peak)strong++;
   if(quiet>=4)strong=0;
   // The recognizer and desk count the same 20 ms input frames. Remember
   // new foreground speech even if the source is already temporarily held.

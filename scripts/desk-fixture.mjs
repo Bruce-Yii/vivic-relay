@@ -61,12 +61,29 @@ export function deskMetrics(rows,pairs){
 /** A response belongs to the PCM that caused it, not the decoder's finish time. */
 export function checkResume(events,onsetMs,endMs){
   const resumes=events.filter(e=>e.type==='audio-resumed');
-  if(!resumes.length)return null;
+  if(!resumes.length)return events.some(e=>e.type==='audio-paused')?'unresolved hold':null;
   if(resumes.length!==1)return 'duplicate resume';
   const {throughMs,inputMs}=resumes[0];
   if(!Number.isFinite(throughMs)||!Number.isFinite(inputMs)||
      throughMs<=onsetMs||throughMs>inputMs||inputMs>endMs)return 'resume outside turn';
   return null;
+}
+
+// Use raw wall times, before rounding. A pause on the other voice is not a
+// Stop detection. An acknowledgment may leave playback running throughout.
+export function deskTimings(rows){
+  const counts={beforeStop:0,by500:0,late:0,missing:0,ackResumed:0,ackContinuous:0,ackFailed:0};
+  for(const {expected,pauseMs:t,reasons,audio} of rows){
+    if(expected==='ack'){
+      if(reasons.length)counts.ackFailed++;
+      else if(audio.includes('audio-resumed'))counts.ackResumed++;
+      else counts.ackContinuous++;
+    }else if(!Number.isFinite(t))counts.missing++;
+    else if(t<=0)counts.beforeStop++;
+    else if(t<=500)counts.by500++;
+    else counts.late++;
+  }
+  return counts;
 }
 
 /** Count unsafe restarts and unresolved holds separately from confirmed stops. */

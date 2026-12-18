@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {setup,deskOnsetMs,deskMetrics,checkResume,stopPlayback} from './desk-fixture.mjs';
+import {setup,deskOnsetMs,deskMetrics,deskTimings,checkResume,stopPlayback} from './desk-fixture.mjs';
 import {setImmediate as flush} from 'node:timers/promises';
 
 test('virtual desk rejects slow cancellations even if all controls are correct',()=>{
@@ -394,6 +394,7 @@ test('only a resume attributed to this turn counts, even if a late request is ig
   const resumed={type:'audio-resumed',throughMs:12000,inputMs:12700};
   const check=events=>checkResume(events,11400,14000);
   assert.equal(check([request]),null);
+  assert.equal(check([{type:'audio-paused'},request]),'unresolved hold');
   assert.equal(check([request,resumed]),null);
   assert.equal(check([resumed,resumed]),'duplicate resume');
   for(const throughMs of [undefined,NaN,4000,11400,12701]){
@@ -557,4 +558,39 @@ test('a new speaker invalidates the previous action even when the same reply is 
   assert.deepEqual(f.actions,['start','stop']);
   button.onclick();
   assert.deepEqual(f.offsets,[0,.375]);
+});
+
+test('soft voiced foreground needs five contiguous frames with varying pitch and power',async()=>{
+  const pitch=[.12,.17,.20,.25,.21],level=[900,1200,1900,1500,1100];
+  const tone=(a,w)=>Int16Array.from({length:320},(_,j)=>a*Math.sin(j*w));
+  const voice=level.map((a,i)=>tone(a,pitch[i]));
+  const f=setup();
+  f.ui('consent').checked=true;
+  await f.ui('start').onclick();
+  f.receive({clip:'app'});
+  await flush();
+  let seed=31;
+  for(const frames of [
+    level.map(a=>tone(a,.2)),pitch.map(w=>tone(1500,w)),
+    pitch.map(w=>tone(210/w,w)),
+    level.map(()=>Int16Array.from({length:320},()=>((seed=seed*16807%2147483647)/2147483647-.5)*2400)),
+    voice.slice(0,4)
+  ]){
+    for(const frame of frames)f.frame(frame);
+    f.frame(new Int16Array(320));
+    assert.deepEqual(f.actions,['start']);
+  }
+  for(const frame of voice.slice(0,4))f.frame(frame);
+  assert.deepEqual(f.actions,['start']);
+  f.frame(voice[4]);
+  assert.deepEqual(f.actions,['start','stop']);
+});
+
+test('virtual timing separates pre-Stop holds and continuous acknowledgments',()=>{
+  const rows=[-20,0,.01,500,500.01,null,NaN].map(pauseMs=>({expected:'stop',pauseMs}));
+  rows.push({expected:'ack',audio:['audio-playing'],reasons:[]},
+    {expected:'ack',audio:['audio-playing','audio-paused','audio-resumed'],reasons:[]},
+    {expected:'ack',audio:['audio-resumed'],reasons:['resume outside turn']});
+  assert.deepEqual(deskTimings(rows),{beforeStop:2,by500:2,late:1,missing:2,
+    ackResumed:1,ackContinuous:1,ackFailed:1});
 });

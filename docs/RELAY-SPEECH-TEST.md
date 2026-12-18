@@ -68,6 +68,41 @@ Run `python scripts/check-new-speakers.py --negatives` for a small independent c
 
 For a desk check on Windows, run `node scripts/check-desk-controls.mjs` to generate the spoken question and then `python scripts/check-stop-holdout.py --reserved --stream --desk-stream`. Use Node 24. The desk JavaScript runs in a VM with virtual Web Audio, a simulated socket and a fixed Jira response. Vivic and the local recognizers process real-time frames. Check for exactly one cancellation and one Stop after each mixed onset. Stop starts at 400 ms. For an isolated Yes, the clock starts at the first nonzero PCM sample. The external controls retain their original 50–250 ms lead. The report includes this onset as offsetMs. A negative pause time can reflect the earlier Yes. Only the current reply contributes to pauseMs, cancelMs and stopMs. Timing comparisons precede rounding. Count temporary pauses on affirmations separately from discarded replies. The virtual source does not end on its own. This probe cannot measure physical speaker silence or microphone echo.
 
+### Quiet speech and background controls
+
+Use Node 24 with the same two archives. These commands only exercise the browser's temporary playback hold in virtual Web Audio. They do not start recognition, open a microphone or contact Jira.
+
+```sh
+python scripts/check-new-speakers.py --gain-sweep --trace
+python scripts/check-new-speakers.py --gain-sweep --equal-rms
+python scripts/check-new-speakers.py --backgrounds --trace
+```
+
+The gain sweep replays each of the same 24 mixtures at 1, 1/2, 1/4 and 1/8 amplitude. Each run starts with a fresh desk. The first hold is timed at the end of the triggering 20 ms frame. The Yes recording starts 50–250 ms before Stop. A frame ending at or before the 400 ms Stop boundary contains only the partner (`beforeStop`). `by500` counts holds strictly after that boundary and within 500 ms of it. `late` counts slower holds and `missing` means no hold during the three-second clip. Neither early nor later holds prove recognition of a word. The full replay below uses wall time and reports cancellation separately.
+
+The background check plays the test archive's 408 one-second `_silence_` recordings once at their original level and once at a target of 700 RMS in signed 16-bit samples, limiting gain to avoid clipping. The two passes reuse recordings. Any pause here is unwanted. This is separate from the synthesized playback echo paths.
+
+#### Local hold replay on December 19
+
+The new path needs five consecutive foreground frames, periodicity on at least two, changing level and spectrum, and rising energy in sample differences. An earlier version without the rise check increased unwanted holds from 80 to 159 at 700 RMS and was discarded. These clips are now development data. The table compares the same PCM against commit `9419a63`. Each row totals 24. The half and quarter gains apply to both speakers together.
+
+| Mix and amplitude | Held before Stop | Within next 500 ms | Later | Never held |
+| --- | ---: | ---: | ---: | ---: |
+| Equal peak, original, both builds | 14 | 9 | 1 | 0 |
+| Equal peak, half, both builds | 10 | 12 | 2 | 0 |
+| Equal peak, quarter, previous | 0 | 8 | 0 | 16 |
+| Equal peak, quarter, revised | 6 | 11 | 1 | 6 |
+| Equal peak, eighth, previous | 0 | 0 | 0 | 24 |
+| Equal peak, eighth, revised | 2 | 3 | 0 | 19 |
+| Equal RMS, quarter, previous | 0 | 3 | 0 | 21 |
+| Equal RMS, quarter, revised | 4 | 5 | 1 | 14 |
+
+Background holds still affect 185/408 original clips and 80/408 at the 700 RMS target. The affected clips and first hold times matched the previous build on both passes. This is a remaining failure in noise. The test does not measure a false semantic Stop or permanent cancellation. The late second pair at original amplitude is also unresolved.
+
+The final real-time replay at original amplitude passed 21/24 cancellations and 23/24 acknowledgment recoveries. Its strict verdict was **fail**. Of 24 mixtures, 14 paused before Stop, nine within the following 500 ms, and one at 704 ms. Mixtures 1, 2 and 5 remained held without cancellation or restart. Control 5 stayed held. Successful cancellations had a median of 427.4 ms and P95 of 599.9 ms. This is a virtual sink with a simulated Jira response.
+
+### Recording and stream checks
+
 Run `python scripts/check-new-speakers.py --audit` to check the recording boundaries without running recognition. The audit prints zero-based pair indices whose final 10 ms RMS is at least 20% of the recording peak, ignoring exact trailing zero padding. This is a listening cue, not a diagnosis of why a command failed. Every original case and timing reference stays in the test. A noisy lead or clipped ending can make the inserted clip boundary different from the audible start of a word.
 
 To compare levels on the same 24 pairs, run `python scripts/check-new-speakers.py --equal-rms --strict`. Each word has the same energy over one second from its trimmed onset, including zero padding. A common gain keeps the sum below full scale. The control keeps the same Yes waveform as its mixture. The default run still matches peaks. Neither condition measures perceived loudness or room acoustics. Report these runs separately. Add `--desk-stream` to include virtual playback.

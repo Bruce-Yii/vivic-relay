@@ -356,6 +356,34 @@ if __name__ == '__main__':
             raise SystemExit('Use --negatives alone for offline negative controls')
         raise SystemExit(int(check_negatives()))
     flags = set(sys.argv[1:])
+    if '--backgrounds' in flags:
+        import subprocess
+        if flags - {'--backgrounds', '--trace'}:
+            raise SystemExit('Use --backgrounds with optional --trace')
+        verify_archive()
+        clips = []
+        with tarfile.open(ARCHIVE, 'r|gz') as source:
+            for member in source:
+                if (member.isfile() and Path(member.name).parent.name == '_silence_'
+                        and member.name.endswith('.wav')):
+                    clips.append(load(source.extractfile(member).read())[0])
+        if len(clips) != 408 or any(len(x) != 16000 for x in clips):
+            raise ValueError('Unexpected background cohort')
+        args = ['node', 'scripts/check-desk-overlap.mjs', str(len(clips)), '--backgrounds']
+        if '--trace' in flags:
+            args.append('--trace')
+        subprocess.run(args, cwd=WORK.parent, input=np.concatenate(clips).astype('<i2').tobytes(), check=True)
+        raise SystemExit(0)
+    if '--gain-sweep' in flags:
+        import subprocess
+        if flags - {'--gain-sweep', '--trace', '--equal-rms'}:
+            raise SystemExit('Use --gain-sweep with optional --trace or --equal-rms')
+        audio = cases(equal_rms='--equal-rms' in flags)
+        pcm = (np.concatenate(audio)*32767).astype('<i2').tobytes()
+        args=['node','scripts/check-desk-overlap.mjs',str(PAIRS),'--gain-sweep']
+        if '--trace' in flags:args.append('--trace')
+        subprocess.run(args,cwd=WORK.parent,input=pcm,check=True)
+        raise SystemExit(0)
     if flags == {'--audit'}:
         cases(audit=True)
         raise SystemExit(0)
