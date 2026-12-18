@@ -6,7 +6,26 @@ let lastForegroundMs=0,weakTail=false;
 let ambient=[],ambientSince=null,ambientEnd=0;
 let reply,hot=0,strong=0,quiet=0,near=false,paused=false;
 const clips=new Map();
+const continueButton=$('continueReply');
+function canContinue(){
+  return near && quiet>=40 && quiet<170 && !paused && !muted && !closed &&
+    reply?.interruptedLocally && !reply.source && ctx.currentTime-reply.received<=9;
+}
+function updateContinue(){
+  const available=!!canContinue();
+  if(continueButton.hidden===!available)return;
+  continueButton.disabled=continueButton.hidden=!available;
+  // Bind this action to one hold. A delayed click must never start a newer clip.
+  const item=reply;
+  const act=()=>{
+    if(continueButton.onclick!==act || item!==reply || !canContinue())return;
+    near=false;hot=strong=0;
+    playReply(true);
+  };
+  continueButton.onclick=available?act:null;
+}
 function showHold(){
+  updateContinue();
   if(muted){
     $('playback').textContent='Jira summary on hold · Microphone muted';
     return;
@@ -16,9 +35,10 @@ function showHold(){
     :'Jira summary on hold · Listening for your next words';
 }
 function report(phase){
+  updateContinue();
   $('stopReply').disabled=!reply;
   if(phase==='paused'||phase==='held')showHold();
-  else $('playback').textContent='Jira summary · '+phase;
+  else $('playback').textContent='Jira summary · '+(phase==='manual-resume'?'resumed manually':phase);
   if(ws.readyState===1)ws.send('audio '+phase+' '+frames*20);
 }
 function cancelReply(expired=false){
@@ -42,11 +62,12 @@ function pauseReply(){
   const src=reply.source;
   reply.frames.length=0;
   reply.offset+=ctx.currentTime-reply.start;
+  reply.interruptedLocally=true;
   reply.source=null;
   src.stop();
   report('paused');
 }
-function playReply(){
+function playReply(manual=false){
   const item=reply;
   if(!item || !item.buffer || item.source || near || paused || closed)return;
   if(ctx.currentTime-item.received>9){cancelReply(true);return;}
@@ -64,7 +85,7 @@ function playReply(){
     item.reference=Float32Array.from({length:Math.floor(pcm.length/ratio)},(_,i)=>pcm[Math.floor(i*ratio)]);
   }
   src.start(0,item.offset);
-  report(item.offset?'resumed':'playing');
+  report(manual?'manual-resume':item.offset?'resumed':'playing');
 }
 // Extra guard for residual playback after browser AEC. Compare a short
 // frame with the last 750 ms of the actual clip. A competing voice must
@@ -288,6 +309,7 @@ function detect(data){
     pauseReply();
   }
   if(near && quiet>=170){near=false;if(!paused)cancelReply(true);}
+  if(quiet===40 || !continueButton.hidden)updateContinue();
 }
 function buttons(){
   $('start').disabled=!ready||busy||!$('consent').checked;
@@ -353,6 +375,7 @@ ws.onmessage=({data})=>{
     near=false;hot=strong=0;playReply();
   }
   if(event.clip)void summary(event.clip);
+  if(!continueButton.hidden)updateContinue();
   if(event.ready){
     lastBeat=Date.now();
     if(!ready){ready=true;$('status').textContent='Jira connected';buttons();}

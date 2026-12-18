@@ -18,6 +18,8 @@ Run `node scripts/check-desk-controls.mjs` from the root on Windows with Microso
 
 Say “Pause playback” to hold a summary and “Resume” to continue. An explicit pause shows a Resume prompt. A temporary hold means the desk is still listening. After 3.4 seconds of quiet without a decision the desk drops the held reply. A paused clip expires after nine seconds from receipt, even with the microphone muted. Ask the question again for a fresh answer. “Stop” discards the clip. None of these commands authorizes a write.
 
+If an interruption leaves a playing reply on temporary hold, **Continue reply** appears after 800 ms of quiet. Use it only if you want to hear the remaining audio. New speech hides it. Muting, an explicit pause, cancellation and expiry prevent manual playback. The local log reports this action as `audio manual-resume`, separately from automatic recovery.
+
 ## Reproduce the overlap benchmark
 
 Put the TensorFlow Mini Speech Commands archive at `work/mini_speech_commands.zip`. Keep the archive intact. Use the same Python environment for the driver and for the Python subprocesses started by Node. From the repository root run

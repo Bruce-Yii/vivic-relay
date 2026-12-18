@@ -49,7 +49,7 @@ export async function openDesk(sender,{testClip,testSilent,onAudio}={}){
         if(ended)return;
         if(!binary){
           if(frame.toString()==='end')end('Meeting ended');
-          if(/^audio (?:playing|paused|resumed|cancelled|ended|held|failed) \d{1,6}$/.test(frame.toString())){
+          if(/^audio (?:playing|paused|resumed|manual-resume|cancelled|ended|held|failed) \d{1,6}$/.test(frame.toString())){
             onAudio?.(frame.toString(),Date.now());
             console.error('Desk',Date.now(),frame.toString());
           }

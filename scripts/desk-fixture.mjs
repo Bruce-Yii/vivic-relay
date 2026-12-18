@@ -5,6 +5,7 @@ const code=readFileSync(new URL('./desk/desk.js',import.meta.url),'utf8');
 
 export function setup({aec=true,pending,reference,onPacket}={}){
   const listeners={},elements={},packets=[],constraints=[],actions=[];
+  const offsets=[];
   let socket,worklet,clock,stops=0;
   const track={enabled:true,stop(){stops++;},getSettings:()=>({echoCancellation:aec})};
   const stream={getAudioTracks:()=>[track],getTracks:()=>[track]};
@@ -18,13 +19,13 @@ export function setup({aec=true,pending,reference,onPacket}={}){
     fetch:async()=>({arrayBuffer:async()=>new ArrayBuffer(8)}),
     AudioContext:class{constructor(){clock=this;}currentTime=1;resume(){} close(){} audioWorklet={addModule(){}};createMediaStreamSource(){return {connect(){}};}
       decodeAudioData(){return reference?{sampleRate:16000,getChannelData:()=>reference}:{};}
-      createBufferSource(){return {connect(){},start(){actions.push('start');},stop(){actions.push('stop');}};}},
+      createBufferSource(){return {connect(){},start(_,offset){offsets.push(offset);actions.push('start');},stop(){actions.push('stop');}};}},
     AudioWorkletNode:class{constructor(){worklet=this;}port={};connect(){}disconnect(){}},
     navigator:{mediaDevices:{async getUserMedia(options){constraints.push(options);await pending;return stream;}}}
   });
   const receive=event=>socket.onmessage({data:JSON.stringify(event)});
   receive({ready:true});
-  return {ui,packets,track,key:event=>listeners.keydown(event),constraints,actions,receive,match,get stops(){return stops;},
+  return {ui,packets,track,key:event=>listeners.keydown(event),constraints,actions,offsets,receive,match,get stops(){return stops;},
     advance(seconds){clock.currentTime+=seconds;},
     frame(samples=new Int16Array(320).fill(12345)){worklet.port.onmessage({data:samples.buffer});}};
 }

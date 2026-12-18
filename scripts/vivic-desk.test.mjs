@@ -433,3 +433,51 @@ test('report a false resume even if followed by cancellation and keep holds as m
   rows[1].audio.push('audio-cancelled');
   assert.deepEqual(stopPlayback(rows),{trials:4,resumed:[1],held:[0],other:[2]});
 });
+
+async function quietHold(){
+  const f=setup();
+  f.ui('consent').checked=true;
+  await f.ui('start').onclick();
+  f.receive({clip:'blocked'});
+  await flush();
+  f.advance(.375);
+  for(let i=0;i<5;i++)f.frame();
+  const button=f.ui('continueReply');
+  for(let i=0;i<39;i++)f.frame(new Int16Array(320));
+  assert.equal(button.hidden,true);
+  f.frame(new Int16Array(320));
+  assert.equal(button.disabled,false);
+  assert.equal(button.hidden,false);
+  return {f,button,act:button.onclick};
+}
+
+test('manual recovery plays exactly the held suffix once and sends no Jira command',async()=>{
+  const {f,button,act}=await quietHold();
+  const before=f.packets.length;
+  act();act();
+  assert.deepEqual(f.offsets,[0,.375]);
+  assert.equal(button.hidden,true);
+  assert.deepEqual(f.packets.slice(before),['audio manual-resume 900']);
+});
+
+test('an old continue action cannot overrule speech, pause, mute, expiry or dismissal',async()=>{
+  for(const change of [f=>f.frame(),f=>f.receive({paused:true,throughMs:900}),
+    f=>f.ui('mute').onclick(),f=>f.ui('stopReply').onclick(),f=>f.receive({cancel:true}),
+    f=>f.ui('end').onclick(),f=>{f.advance(10);f.frame(new Int16Array(320));},
+    f=>{for(let i=0;i<130;i++)f.frame(new Int16Array(320));}]){
+    const {f,button,act}=await quietHold();
+    change(f);act();
+    assert.equal(button.hidden,true);
+    assert.deepEqual(f.actions,['start','stop']);
+  }
+});
+
+test('a new speaker invalidates the previous action even when the same reply is held again',async()=>{
+  const {f,button,act}=await quietHold();
+  for(let i=0;i<5;i++)f.frame();
+  for(let i=0;i<40;i++)f.frame(new Int16Array(320));
+  act();
+  assert.deepEqual(f.actions,['start','stop']);
+  button.onclick();
+  assert.deepEqual(f.offsets,[0,.375]);
+});

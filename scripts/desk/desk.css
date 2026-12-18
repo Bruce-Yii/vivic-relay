@@ -10,6 +10,7 @@ aside{border-left:3px solid #19836f;padding-left:14px;margin:22px 0}aside b{colo
 .reply{flex-wrap:wrap;margin:12px 0}
 .reply #playback{margin:0;font-size:14px}
 #stopReply{font-size:14px;padding:7px 10px;white-space:nowrap}
+#continueReply{font-size:14px;padding:7px 10px;margin-top:12px;background:#8aefca;color:#102f39}
 #stopReply:enabled{background:#552f25;border-color:#e6a488;color:#ffe1d4}
 #stopReply:enabled:hover{background:#764435}
 #stopReply kbd{font:inherit;font-size:12px;margin-left:5px;border:1px solid currentColor;padding:0 4px;border-radius:4px}
