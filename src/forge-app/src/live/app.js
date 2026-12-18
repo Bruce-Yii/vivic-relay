@@ -191,8 +191,7 @@ export async function mount({invoke, context, createIssue}) {
     $('status').textContent=audio==='listening'?'Listening':active?'Checking…':'Mic off';
     $('reset').disabled=s.posting;
     $('issues').disabled=$('directKey').disabled=$('openKey').disabled=s.posting;
-    $('add').disabled=s.posting;
-    $('draft').disabled=s.posting;
+    $('add').disabled=$('draft').disabled=s.posting && !s.accepting;
     $('importer').hidden=!!s.turns.length || !key;
     $('events').disabled=active || s.posting;
     $('count').textContent=s.turns.length+(s.turns.length===1?' turn':' turns');

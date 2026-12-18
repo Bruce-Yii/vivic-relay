@@ -19,6 +19,9 @@ def analyze(blocks,events):
     samples=np.concatenate([b[1] for b in blocks])
     index=np.cumsum([0]+[len(b[1]) for b in blocks[:-1]])
     stamps=np.array([b[0] for b in blocks])
+    if not np.all(np.isfinite(stamps)) or not np.all(np.diff(stamps)>0):
+        print('invalid capture clock')
+        return []
     origin=np.median(stamps-index/sr)
     jitter=np.percentile(abs(stamps-index/sr-origin),99)*1000
     print('timestamp spread ms',round(jitter,2),'errors',sum(bool(b[2]&4) for b in blocks))
@@ -33,8 +36,11 @@ def analyze(blocks,events):
         if (base<24000 or not 14400<=count<=len(source) or
                 offset<base+24000 or limit>len(samples)):
             print('incomplete capture',round((start-origin)*1000));continue
-        if any(b[2]&5 and i<limit and i+len(b[1])>base-24000 for i,b in zip(index,blocks)):
+        if any((b[2]&5 or abs(b[0]-i/sr-origin)>.010) and
+               i<limit and i+len(b[1])>base-24000 for i,b in zip(index,blocks)):
             print('capture discontinuity or invalid clock');continue
+        if not np.isfinite(samples[base-24000:limit]).all():
+            print('invalid capture samples');continue
         ref=source[:count]
         seg=samples[base:base+count+horizon]
         match=correlate(seg,ref,mode='valid',method='fft')
@@ -60,25 +66,37 @@ def analyze(blocks,events):
             print('no reliable matched endpoint');continue
         if db<10 or np.mean(envelope[40:50]>threshold)<.7:
             print('matched endpoint only');continue
-        # Do not mistake a gap before the last matched audio for silence.
-        result=next((10*i for i in range(int(np.ceil(endpoint/10)),len(envelope)-55)
-                     if max(envelope[50+i:56+i])<threshold),None)
-        print('mic quiet ms',result)
+        # A gap of 60 ms can precede a late reflection. Require the entire
+        # remaining observation to stay quiet for at least 60 ms. Background
+        # bursts can only delay this bound, never shorten the matched path.
+        loud=np.flatnonzero(envelope[50:]>=threshold)
+        first=max(int(np.ceil(endpoint/10)),int(loud[-1])+1 if loud.size else 0)
+        result=10*first if first+6<=len(envelope)-50 else None
+        print('sustained mic quiet ms',result)
         if result is not None:results.append((round(float(endpoint),1),result))
     return results
 def test():
     n=sr*2
-    def trial(ms,flag=0):
+    def trial(ms,flag=0,*,reflection=False,burst=None,clock=0):
         fake=np.zeros(sr*4)
         if ms is not None:
             start=sr+48*ms
             fake[start:start+n]=source[:n]
-        return analyze([(i/sr,fake[i:i+480],flag if i==2*sr else 0)
+            if reflection:
+                fake[start+n+4800:start+n+12000]=.65*source[n-7200:n]
+            if burst is not None:
+                begin=3*sr+48*burst
+                fake[begin:begin+960]=.15
+        return analyze([(i/sr+(clock if i==2*sr else 0),fake[i:i+480],flag if i==2*sr else 0)
                         for i in range(0,len(fake),480)],[(1.,3.,n)])
     for ms in (30,650):
         result=trial(ms)
         assert len(result)==1 and abs(result[0][0]-ms)<1 and ms<=result[0][1]<=ms+10
     assert not trial(None) and not trial(30,1) and not trial(30,4)
+    assert trial(30,reflection=True)==[(30.,280)]
+    assert trial(30,burst=430)==[(30.,450)]
+    assert not trial(30,burst=860)
+    assert not trial(30,clock=.023) and not trial(30,clock=float('nan'))
     print('Synthetic endpoint checks passed. No device used.')
 if '--selftest' in sys.argv:test();raise SystemExit()
 if '--consent' not in sys.argv:raise SystemExit('Explicit permission required')
@@ -93,14 +111,22 @@ def listen():
         if ready.is_set():return
         collect(ready,done,blocks,raw=False)
 pos=None
+output_lock=threading.Lock()
+output_faults=[]
 def play(out,n,clock,status):
     global pos
-    i=pos
     out.fill(0)
-    if i is not None and i+n<=len(source):
-        out[:]=source[i:i+n,None]
-        if pos==i:pos=i+n
-device=next(i for i,d in enumerate(sd.query_devices()) if d['hostapi']==2 and '扬声器 (Realtek' in d['name'])
+    with output_lock:
+        if status:output_faults.append(str(status))
+        if pos is not None and pos+n<=len(source):
+            out[:]=source[pos:pos+n,None]
+            pos+=n
+# The mute check applies to the default output. Never redirect this test
+# to a different speaker simply because it has a familiar device name.
+device=next((h['default_output_device'] for h in sd.query_hostapis()
+             if h['name']=='Windows WASAPI'),-1)
+if device<0 or '扬声器 (Realtek' not in sd.query_devices(device)['name']:
+    raise SystemExit('Expected the default Realtek speaker. No capture started.')
 with sd.OutputStream(device=device,channels=2,blocksize=480,samplerate=sr,latency='low',callback=play):
     thread=threading.Thread(target=listen,daemon=True)
     thread.start()
@@ -108,17 +134,21 @@ with sd.OutputStream(device=device,channels=2,blocksize=480,samplerate=sr,latenc
         if ready.wait(2):
             time.sleep(1)
             for _ in range(3):
-                start=time.perf_counter()
-                pos=0
+                with output_lock:
+                    start=time.perf_counter()
+                    pos=0
                 time.sleep(1.8)
-                count=pos
-                pos=None
-                events.append((start,time.perf_counter(),count))
+                with output_lock:
+                    count=pos
+                    pos=None
+                    stopped=time.perf_counter()
+                events.append((start,stopped,count))
                 time.sleep(1.05)
     finally:
         done.set()
         thread.join(1)
 print('closed',len(blocks),flush=True)
+if output_faults:raise SystemExit('Playback timing fault: '+output_faults[0])
 valid=analyze(blocks,events)
 print('valid output measurements',len(valid),'of 3')
 if len(valid)!=3:raise SystemExit('Insufficient acoustic evidence')

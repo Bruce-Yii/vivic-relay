@@ -15,6 +15,8 @@ export function canReadLatest(state) {
 export function makeRoom(invoke, render, interrupt, now=Date.now) {
   let stream = meetingStream(), seq = 0, deskChanges = 0;
   const guard = reviewGate();
+  const superseded=new Set();
+  let receiverVersion=null;
   let state;
   function set(patch) {
     // Never retain a withdrawal-only token past the corresponding review.
@@ -25,6 +27,8 @@ export function makeRoom(invoke, render, interrupt, now=Date.now) {
   function reset() {
     if (state?.posting) return;
     guard.invalidate();
+    superseded.clear();
+    receiverVersion=null;
     stream = meetingStream();
     seq = 0;
     interrupt();
@@ -76,10 +80,13 @@ export function makeRoom(invoke, render, interrupt, now=Date.now) {
   }
   function accept(text, playback='') {
     const value = text.trim();
-    if (state.accepting || !value || (playback && normalize(playback)===normalize(value))) return;
-    if(state.reading){guard.invalidate();set({reading:false});}
+    if (!value || (playback && normalize(playback)===normalize(value))) return;
+    // A pending acceptance is a write even though it shares the read UI.
+    // A new turn must never invalidate its completion handler or release its lock.
+    if(state.reading && !state.accepting){guard.invalidate();set({reading:false});}
     if (state.turns.length >= 200) {
-      interrupt();guard.invalidate();
+      interrupt();
+      if(!state.accepting)guard.invalidate();
       set({checked:null,selected:null,query:null,checking:false,refreshing:false,error:'This room has reached 200 turns. Clear the session before continuing.'});
       return;
     }
@@ -87,7 +94,7 @@ export function makeRoom(invoke, render, interrupt, now=Date.now) {
     const topic=intent(value,now()<state.followUntil);
     if(topic){
       interrupt();
-      if(state.checking||state.refreshing){
+      if(!state.accepting && (state.checking||state.refreshing)){
         guard.invalidate();
         set({checking:false,refreshing:false,checked:state.checking?null:state.checked});
       }
@@ -113,6 +120,9 @@ export function makeRoom(invoke, render, interrupt, now=Date.now) {
     const patch = {turns:[t,...previous]};
     if(t.kind!=='ack')Object.assign(patch,{query:null,followUntil:0});
     if(t.invalidates){patch.handoff=null;patch.receiptTurn=null;}
+    if(t.invalidates && state.accepting){
+      patch.notice='The earlier acceptance is still pending. Review the new statement separately.';
+    }
     if (t.interrupt) interrupt();
     if (t.invalidates && state.selected) {
       if (state.checking) guard.invalidate();
@@ -166,6 +176,7 @@ export function makeRoom(invoke, render, interrupt, now=Date.now) {
   }
   function deskRevision(){
     deskChanges++;
+    if(receiverVersion)superseded.add(receiverVersion);
     // Only a revision signal crosses the pairing. The replacement wording
     // stays on the desk until someone restates it in this room.
     const turns=state.turns.map(t=>t.invalidates && !t.replacedBy ? {...t,replacedBy:'desk'} : t);
@@ -229,18 +240,29 @@ export function makeRoom(invoke, render, interrupt, now=Date.now) {
         (!writing || (result.acceptedAt && result.version===expected.version));
       // A pending acceptance may already have committed for the earlier plan.
       // Keep the write locked until it settles, then retire the stale receipt.
-      if(writing && before!==deskChanges){
-        set({handoff:null,reading:false,accepting:false,posting:false,
+      const localRevision=writing && !canReadLatest(state);
+      const queued=writing && state.refreshing && state.query;
+      if(writing && (before!==deskChanges || localRevision)){
+        set({handoff:null,reading:false,accepting:false,posting:false,refreshing:false,
           evidence:null,observedAt:null,sourceId:null,sourceError:'',
           notice:(valid?'Acceptance recorded for the earlier proposal.':'Acceptance unconfirmed. Check Jira before retrying.')+
-            ' Vivic Live reported a change. Restate and review the new plan.'});
+            (before!==deskChanges?' Vivic Live reported a change. Restate and review the new plan.':
+              ' Review the newer statement separately.')});
+        if(queued)void refresh();
         return;
       }
+      if(!writing && valid && !pinned && superseded.has(result.version)){
+        set({handoff:null,reading:false,evidence:null,observedAt:null,sourceId:null,
+          notice:'The plan changed in Vivic Live. Restate it or check for a new Jira proposal.'});
+        return;
+      }
+      // The author must still be able to withdraw a posted comment.
+      if(valid && !pinned)receiverVersion=result.canWithdraw?null:result.version;
       const verified=result?.evidence && result.sourceId;
       const old=!writing && result?.kind==='recheck' && result.retirement;
       const retire=old?.stale && old.canWithdraw && old.version && old.commentId &&
         (!pinned || old.commentId===pinned)?old:null;
-      set({handoff:valid?result:null,retirement:retire,reading:false,accepting:false,posting:false,
+      set({handoff:valid?result:null,retirement:retire,reading:false,accepting:false,posting:false,refreshing:false,
         evidence:verified?result.evidence:null,observedAt:verified?Date.now():null,sourceId:verified?result.sourceId:null,
         sourceError:'',notice:valid?'':result?.kind==='recheck'?result.message:pinned?'This comment is no longer the latest verified handoff. Check Jira before continuing.':writing?'Acceptance unconfirmed. Check the latest handoff before retrying.':
           'No current handoff verified. Check the latest Jira comment and permissions.'});

@@ -11,6 +11,7 @@ function read(path){
   return new Float32Array(result.stdout.buffer.slice(result.stdout.byteOffset,result.stdout.byteOffset+result.stdout.length));
 }
 const unseen=process.argv.includes('--validation');
+const drift=process.argv.includes('--drift');
 const challenge=process.argv.includes('--challenge');
 const extra=challenge||unseen||process.argv.includes('--extra');
 const paths=challenge?[
@@ -74,7 +75,17 @@ for(const clip of ['app','blocked','clear','person','status','vacant']){
             seed=(Math.imul(1664525,seed)+1013904223)>>>0;
             value+=.002*(seed/2147483648-1);
           }
-          for(const [delay,gain] of taps)value+=gain*(reference[t-delay]||0);
+          if(drift){
+            // Independent speaker and microphone clocks plus soft saturation.
+            const playback=t*(1+[80,-120,150][path]/1e6);
+            let echo=0;
+            for(const [delay,gain] of taps){
+              const sample=playback-delay;
+              const k=Math.floor(sample),frac=sample-k;
+              echo+=gain*((1-frac)*(reference[k]||0)+frac*(reference[k+1]||0));
+            }
+            value+=Math.tanh(echo*1.8)/1.8;
+          }else for(const [delay,gain] of taps)value+=gain*(reference[t-delay]||0);
           return Math.round(32767*Math.max(-1,Math.min(1,value)));
         });
         f.advance(.02);
@@ -91,7 +102,8 @@ for(const clip of ['app','blocked','clear','person','status','vacant']){
   }
 }
 cost.sort((a,b)=>a-b);
-console.log({controls,stops:hits.length,maxPauseMs:Math.max(...hits),
+console.log({drift,controls,stops:hits.length,maxPauseMs:Math.max(...hits),
+  frames:cost.length,overruns:cost.filter(ms=>ms>20).length,
   frameP95:cost[Math.ceil(cost.length*.95)-1],frameMax:cost.at(-1),errors});
 assert.equal(controls,18);
 assert.equal(errors.length,0);

@@ -123,7 +123,17 @@ foreach ($mode in '--base','--extra','--validation','--challenge') {
 }
 ```
 
-Each mode plays six decoded replies through three simulated delay and gain patterns. The last three modes add noise. The challenge patterns were added after tuning. Count the shared echo-only controls once. The three recorded and two synthesized Stop samples repeat across conditions. The test fails on an echo-only pause, a pause before the interruption, or no pause by 500 ms. It measures input samples through the first virtual playback stop. Frame processing time is reported separately. On the development machine the worst run had a 2.45 ms frame P95 and an individual frame reached 39.56 ms, exceeding the 20 ms input interval. This test does not measure acoustic tails, browser AEC, semantic cancellation or live speaker diversity.
+Each mode plays six decoded replies through three simulated delay and gain patterns. The last three modes add noise. The challenge patterns were added after tuning. Count the shared echo-only controls once. The three recorded and two synthesized Stop samples repeat across conditions. The test fails on an echo-only pause, a pause before the interruption, or no pause by 500 ms. It measures input samples through the first virtual playback stop. Frame processing time is reported separately. For the four recorded runs, 222 of 32,482 frames took longer than the 20 ms input interval. The highest per-run P95 was 2.46 ms and the slowest frame took 36.67 ms. This test does not measure acoustic tails, browser AEC, semantic cancellation or live speaker diversity.
+
+Add `--drift` to each recorded command to vary the playback clock by +80, −120 or +150 parts per million and apply soft saturation before mixing in the speaker. The fixed and drifting suites reuse the same three speakers. In the drifting suite the original desk paused on 3 of 72 echo-only cases. Refitting nearby delays before searching for new paths reduced this to 0 of 72. All 216 interruptions requested a pause within 400 ms on the input clock. Processing exceeded 20 ms on 227 of 32,483 frames. The highest per-run P95 was 4.03 ms and the slowest frame took 58.91 ms.
+
+## Measuring the output tail
+
+Run `python scripts/check-acoustic-stop.py --selftest` with FFmpeg, NumPy and SciPy. It opens no devices. The fixture includes silence, a delayed reflection, a background burst, invalid timestamps, dropped packets and a slow output path.
+
+Only with prior consent from everyone present, on Windows with the default Realtek speaker already audible and Python sounddevice installed, use `python scripts/check-acoustic-stop.py --consent`. This plays three probes and briefly samples the microphone in memory. It leaves system audio settings unchanged. Check that all three measurements are valid. A playback timing fault invalidates the run.
+
+The matched endpoint locates the end of the reference signal relative to a scripted cutoff. Sustained quiet starts after the last above-threshold 10 ms interval in the following 900 ms, with at least 60 ms of quiet remaining. A late background sound can delay this conservative bound. A 30 ms matched endpoint can coexist with a 280 ms quiet time. Neither number measures the time from a participant starting to speak. Human onset, a live stop request and acoustic silence still need to be measured together.
 
 ## Alternate recordings from the same speakers
 

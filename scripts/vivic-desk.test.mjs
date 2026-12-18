@@ -42,6 +42,21 @@ test('late residual audio matches its clip but a second speaker wins',()=>{
   assert.equal(match(mixed,ref,end),false);
 });
 
+test('fractional path refinement still rejects an independent foreground voice',()=>{
+  const {match}=setup();
+  let seed=492;
+  const noise=()=>((seed=Math.imul(seed,1664525)+1013904223)>>>0)/2147483648-1;
+  const ref=Float32Array.from({length:18000},noise);
+  const end=15000;
+  const paths=[2100,3390,4800];
+  const echo=Int16Array.from({length:320},(_,i)=>paths.reduce((sum,d)=>
+    sum+4000*(.4*ref[end-d+i-3]+.6*ref[end-d+i-2]),0));
+  assert.equal(match(echo,ref,end,paths,true),true);
+  const foreground=Int16Array.from(echo,x=>x+4500*noise());
+  assert.equal(match(foreground,ref,end,paths,true),false);
+  assert.equal(match(echo,ref,end,paths.map(d=>d+100),true),false);
+});
+
 test('a reflection plus the direct signal is echo, but an independent voice still interrupts',()=>{
   const {match}=setup();
   let seed=749;

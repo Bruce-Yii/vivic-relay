@@ -383,6 +383,93 @@ test('a receipt returning after new speech cannot bring back an earlier proposal
   assert.equal(state.refreshing,false);
 });
 
+test('a local correction during acceptance survives a late success or lost reply without reopening the old plan',async()=>{
+  for(const confirmed of [true,false]){
+    const f=await setup(),late=Promise.withResolvers();
+    let state,writes=0;
+    const room=makeRoom(op=>{
+      if(op==='readHandoff')return f.invoke();
+      assert.equal(op,'acceptHandoff');
+      writes++;
+      return late.promise;
+    },s=>state=s,()=>{});
+    await room.checkHandoff();
+    const first=state.handoff;
+    const pending=room.checkHandoff(first);
+    room.accept('Wait, hold both platforms.');
+    assert.equal(state.turns[0]?.text,'Wait, hold both platforms.');
+    assert.equal(state.posting,true);
+    room.reset();
+    await room.checkHandoff(first);
+    if(confirmed)late.resolve(await f.invoke('qa',first.version));
+    else late.reject(Error('lost response'));
+    await pending;
+    assert.equal(writes,1);
+    assert.equal(state.posting,false);
+    assert.equal(state.reading,false);
+    assert.equal(state.handoff,null);
+    assert.equal(state.evidence,null);
+    assert.match(state.notice,confirmed?/earlier proposal/:/unconfirmed/);
+    assert.equal(state.turns[0].text,'Wait, hold both platforms.');
+    await room.checkHandoff();
+    assert.equal(state.handoff,null);
+    assert.equal(Boolean((await f.invoke()).acceptedAt),confirmed);
+  }
+});
+
+test('questions and acknowledgments during acceptance keep the original receipt and lock',async()=>{
+  const f=await setup(),late=Promise.withResolvers();
+  let state;
+  const calls=[];
+  const room=makeRoom(op=>{
+    calls.push(op);
+    return op==='readHandoff'?f.invoke():late.promise;
+  },s=>state=s,()=>{});
+  await room.checkHandoff();
+  const first=state.handoff,pending=room.checkHandoff(first);
+  room.accept('Hey Relay, what is blocking us?');
+  room.accept('Who owns it?');
+  room.accept('Yes.');
+  await room.checkHandoff(first);
+  assert.equal(state.accepting,true);
+  late.resolve(await f.invoke('qa',first.version));
+  await pending;
+  assert.equal(state.query.topic,'owner');
+  assert.equal(state.turns.length,3);
+  assert.ok(state.handoff.acceptedAt);
+  assert.equal(state.refreshing,false);
+  assert.equal(state.posting,false);
+  assert.deepEqual(calls,['readHandoff','acceptHandoff']);
+});
+
+test('a desk revision blocks rereading the same receiver action but permits a new Jira version',async()=>{
+  let f=await setup(),state;
+  const room=makeRoom(()=>f.invoke(),s=>state=s,()=>{});
+  await room.checkHandoff();
+  assert.equal(state.handoff.canAccept,true);
+  room.deskRevision();
+  await room.checkHandoff();
+  assert.equal(state.handoff,null);
+  assert.match(state.notice,/changed|Restate/);
+  f=await setup({id:'103'});
+  await room.checkHandoff();
+  assert.equal(state.handoff.commentId,'103');
+  assert.equal(state.handoff.canAccept,true);
+});
+
+test('the original author can still review a changed plan for withdrawal',async()=>{
+  const f=await setup();
+  let state;
+  const room=makeRoom(()=>f.invoke('host'),s=>state=s,()=>{});
+  await room.checkHandoff();
+  const version=state.handoff.version;
+  room.deskRevision();
+  await room.checkHandoff();
+  assert.equal(state.handoff.version,version);
+  assert.equal(state.handoff.canWithdraw,true);
+  assert.equal(state.handoff.canAccept,false);
+});
+
 test('a Vivic correction during acceptance retires the earlier receipt even if Jira finishes later',async()=>{
   for(const confirmed of [true,false]){
     const f=await setup(), delayed=Promise.withResolvers();
@@ -409,6 +496,9 @@ test('a Vivic correction during acceptance retires the earlier receipt even if J
     assert.equal(state.accepting,false);
     assert.match(state.notice,confirmed?/earlier proposal/:/unconfirmed/);
     assert.match(state.notice,/Restate/);
+    await room.checkHandoff();
+    assert.equal(state.handoff,null);
+    assert.equal(writes,1);
   }
 });
 

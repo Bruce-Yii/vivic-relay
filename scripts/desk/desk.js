@@ -92,7 +92,7 @@ function playReply(manual=false){
 // Extra guard for residual playback after browser AEC. Compare a short
 // frame with the last 750 ms of the actual clip. A competing voice must
 // still win, so ignore only a strong match. Never discard the ASR input.
-function matchesPlayback(pcm,reference,end,history){
+function matchesPlayback(pcm,reference,end,history,refine=false){
   const last=Math.min(reference.length-pcm.length,end);
   const first=Math.max(0,end-12000);
   if(first>last)return false;
@@ -104,7 +104,7 @@ function matchesPlayback(pcm,reference,end,history){
     // Orthogonalize the delayed frames first. Periodic speech makes
     // successive gain estimates unstable if the copies are correlated.
     const basis=[];
-    for(const delay of history.flatMap(d=>[d,d-1,d+1])){
+    for(const delay of history.flatMap(d=>refine?[d,d-1,d+1,d-2,d+2,d-3,d+3]:[d,d-1,d+1])){
       const pos=end-delay;
       if(pos<first || pos>last)continue;
       const v=reference.slice(pos,pos+320);
@@ -125,6 +125,9 @@ function matchesPlayback(pcm,reference,end,history){
     }
     if(remaining.reduce((s,v)=>s+v*v,0)<input*.08)return true;
   }
+  // At the hold boundary the single-frame search below already failed.
+  // Retry only the fitted delays, never the identical global scan.
+  if(refine)return false;
   function remember(positions){
     if(history)for(const pos of positions){
       const delay=end-pos;
@@ -202,17 +205,26 @@ function matchesPlayback(pcm,reference,end,history){
 // One voiced frame can match the wrong period of a vowel. At the pause
 // boundary, estimate candidate delays across the last 100 ms. Only an
 // independent fit on the current frame can suppress the speculative pause.
-function estimatePaths(frames,ref,end){
+function estimatePaths(frames,ref,end,history){
   const n=frames.length*320, residual=new Float32Array(n);
   frames.forEach((frame,i)=>residual.set(frame,i*320));
   const lags=[];
+  // Track slow drift near previously confirmed paths. A new echo path
+  // still gets a separate coarse search across the whole delay range.
+  const candidates=history?.flatMap(delay=>{
+    const center=end-n+320-delay;
+    return Array.from({length:25},(_,j)=>center+j-12);
+  });
   for(let path=0;path<4;path++){
     let best=-1,score=0,gain=0;
-    for(const stride of [12,1]){
-      const left=stride===12?Math.max(0,end-12000):Math.max(0,best-6);
-      const right=Math.min(ref.length-n,end-n,stride===12?end-n:best+6);
+    for(const stride of history?[1]:[12,1]){
+      const left=stride===12 || history?Math.max(0,end-12000):Math.max(0,best-6);
+      const right=Math.min(ref.length-n,end-n,stride===12 || history?end-n:best+6);
       score=0;
-      for(let i=left;i<=right;i++){
+      const count=candidates?candidates.length:Math.floor((right-left)/(stride===12?3:1))+1;
+      for(let k=0;k<count;k++){
+        const i=candidates?candidates[k]:left+k*(stride===12?3:1);
+        if(i<left || i>right)continue;
         const delay=end-i-n+320;
         let repeated=false;
         for(let k=0;k<lags.length;k++){
@@ -263,8 +275,12 @@ function detect(data){
     if(reply.frames.length>5)reply.frames.shift();
     echo=loud && matchesPlayback(pcm,reply.reference,end,reply.echoDelays);
     if(!echo && loud && (hot===4 || (hot>=1 && fricative && reply.fricatives)) && reply.frames.length===5){
-      const paths=estimatePaths(reply.frames,reply.reference,end);
-      if(paths.length && matchesPlayback(pcm,reply.reference,end,paths)){
+      let paths=reply.echoDelays.length?estimatePaths(reply.frames,reply.reference,end,reply.echoDelays):[];
+      if(!paths.length || !matchesPlayback(pcm,reply.reference,end,paths,true)){
+        paths=estimatePaths(reply.frames,reply.reference,end);
+        if(paths.length && !matchesPlayback(pcm,reply.reference,end,paths,true))paths=[];
+      }
+      if(paths.length){
         reply.echoDelays=paths;
         echo=true;
       }
