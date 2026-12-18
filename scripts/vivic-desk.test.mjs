@@ -1,33 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import vm from 'node:vm';
-import {readFileSync} from 'node:fs';
+import {setup} from './desk-fixture.mjs';
 import {setImmediate as flush} from 'node:timers/promises';
-const code=readFileSync(new URL('./desk/desk.js',import.meta.url),'utf8');
-
-function setup({aec=true,pending,reference}={}){
-  const elements={},packets=[],constraints=[],actions=[];
-  let socket,worklet,clock,stops=0;
-  const track={enabled:true,stop(){stops++;},getSettings:()=>({echoCancellation:aec})};
-  const stream={getAudioTracks:()=>[track],getTracks:()=>[track]};
-  const ui=id=>elements[id]??={files:[],append(){},appendChild:e=>e};
-  const match=vm.runInNewContext(code+'\nmatchesPlayback',{
-    document:{getElementById:ui,querySelector:()=>({content:'test'}),createElement:()=>({style:{}})},
-    location:{host:'localhost'},window:{addEventListener(){}},setInterval(){},clearInterval(){},
-    WebSocket:class{constructor(){socket=this;}readyState=1;send(b){packets.push(b);}close(){}},
-    fetch:async()=>({arrayBuffer:async()=>new ArrayBuffer(8)}),
-    AudioContext:class{constructor(){clock=this;}currentTime=1;resume(){} close(){} audioWorklet={addModule(){}};createMediaStreamSource(){return {connect(){}};}
-      decodeAudioData(){return reference?{sampleRate:16000,getChannelData:()=>reference}:{};}
-      createBufferSource(){return {connect(){},start(){actions.push('start');},stop(){actions.push('stop');}};}},
-    AudioWorkletNode:class{constructor(){worklet=this;}port={};connect(){}disconnect(){}},
-    navigator:{mediaDevices:{async getUserMedia(options){constraints.push(options);await pending;return stream;}}}
-  });
-  const receive=event=>socket.onmessage({data:JSON.stringify(event)});
-  receive({ready:true});
-  return {ui,packets,track,constraints,actions,receive,match,get stops(){return stops;},
-    advance(seconds){clock.currentTime+=seconds;},
-    frame(samples=new Int16Array(320).fill(12345)){worklet.port.onmessage({data:samples.buffer});}};
-}
 
 test('late residual audio matches its clip but a second speaker wins',()=>{
   const {match}=setup();
@@ -85,6 +59,23 @@ test('desk pauses before ASR, resumes an ack, and never restarts a cancelled ans
   f.receive({resume:true});
   f.receive({cancel:true});
   f.receive({resume:true});
+  assert.deepEqual(f.actions,['start','stop','start','stop']);
+});
+
+test('speech after a partial cancellation does not hold the next answer',async()=>{
+  const f=setup();
+  f.ui('consent').checked=true;
+  await f.ui('start').onclick();
+  f.receive({clip:'app'});
+  await flush();
+  f.receive({cancel:true});
+  for(let i=0;i<10;i++)f.frame();
+  f.receive({turnEnded:true});
+  f.receive({clip:'blocked'});
+  await flush();
+  assert.deepEqual(f.actions,['start','stop','start']);
+  assert.equal(f.packets.filter(p=>typeof p==='string'&&p.startsWith('audio cancelled')).length,1);
+  for(let i=0;i<5;i++)f.frame();
   assert.deepEqual(f.actions,['start','stop','start','stop']);
 });
 

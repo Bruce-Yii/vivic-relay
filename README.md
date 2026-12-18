@@ -24,6 +24,7 @@ cd ../..
 node --test scripts/vivic-desk.test.mjs scripts/vivic-floor.test.mjs
 python scripts/test_check_overlap_stream.py
 python scripts/test_short_turn.py
+python scripts/test_score_handoff.py
 node src/forge-app/scripts/build-meeting.mjs --demo
 python -m http.server 8080 --bind 127.0.0.1 --directory outputs/relay-room
 ```

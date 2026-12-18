@@ -12,6 +12,10 @@ noise=sosfilt(butter(4,[600,4900],fs=sr,btype='bandpass',output='sos'),np.random
 source=np.clip(.45*voice+.065*noise/noise.std(),-.42,.42)
 source[:480]*=np.linspace(0,1,480)
 def analyze(blocks,events):
+    if not blocks:
+        print('no capture blocks')
+        return []
+    results=[]
     samples=np.concatenate([b[1] for b in blocks])
     index=np.cumsum([0]+[len(b[1]) for b in blocks[:-1]])
     stamps=np.array([b[0] for b in blocks])
@@ -21,10 +25,18 @@ def analyze(blocks,events):
     for start,stop,count in events:
         # Search only for our own waveform. Validate its last 300ms separately.
         base=round((start-origin)*sr)
-        if base<0 or base+count+sr//2>len(samples):
+        # Search beyond the 500 ms target so a slow device is recorded as
+        # slow. The playback script leaves 1050 ms between probes.
+        horizon=43200
+        offset=round((stop-origin)*sr)
+        limit=max(base+count,offset)+horizon
+        if (base<24000 or not 14400<=count<=len(source) or
+                offset<base+24000 or limit>len(samples)):
             print('incomplete capture',round((start-origin)*1000));continue
+        if any(b[2]&5 and i<limit and i+len(b[1])>base-24000 for i,b in zip(index,blocks)):
+            print('capture discontinuity or invalid clock');continue
         ref=source[:count]
-        seg=samples[base:base+count+sr//2]
+        seg=samples[base:base+count+horizon]
         match=correlate(seg,ref,mode='valid',method='fft')
         lag=np.argmax(abs(match))
         peak=abs(match[lag])/(np.std(match)+1e-15)
@@ -36,27 +48,38 @@ def analyze(blocks,events):
         endpoint=1000*(origin+end/sr-stop)
         print('match sigma',round(peak,1),round(tailpeak,1),'lags ms',round(lag/48,1),round(lag2/48,1),'endpoint ms',round(endpoint,1))
         # Separate audible energy reaching 20% of active RMS or twice floor.
-        offset=round((stop-origin)*sr)
         def rms(a):return np.sqrt(np.mean(np.square(a),axis=-1))
-        ambient=rms(samples[max(0,base-24000):base-2400])
-        y=samples[offset-24000:offset+24000]
-        if len(y)!=48000:continue
-        envelope=rms(y.reshape(100,480))
+        ambient=rms(samples[base-24000:base-2400])
+        y=samples[offset-24000:offset+horizon]
+        envelope=rms(y.reshape(-1,480))
         active=np.median(envelope[10:48])
         db=20*np.log10((active+1e-12)/(ambient+1e-12))
         threshold=max(active*.2,ambient*2)
         print('contrast dB',round(db,1),'active dBFS',round(20*np.log10(active+1e-12),1))
-        if min(peak,tailpeak)<8 or abs(lag2-lag)>480 or jitter>10 or not 0<endpoint<500:
+        if min(peak,tailpeak)<8 or abs(lag2-lag)>480 or jitter>10 or not 0<endpoint<horizon/48:
             print('no reliable matched endpoint');continue
         if db<10 or np.mean(envelope[40:50]>threshold)<.7:
             print('matched endpoint only');continue
-        result=next((10*i for i in range(45) if max(envelope[50+i:56+i])<threshold),None)
+        # Do not mistake a gap before the last matched audio for silence.
+        result=next((10*i for i in range(int(np.ceil(endpoint/10)),len(envelope)-55)
+                     if max(envelope[50+i:56+i])<threshold),None)
         print('mic quiet ms',result)
+        if result is not None:results.append((round(float(endpoint),1),result))
+    return results
 def test():
-    fake=np.zeros(sr*4)
     n=sr*2
-    fake[sr+1440:sr+n+1440]=source[:n]
-    analyze([(i/sr,fake[i:i+480],0) for i in range(0,len(fake),480)],[(1.,3.,n)])
+    def trial(ms,flag=0):
+        fake=np.zeros(sr*4)
+        if ms is not None:
+            start=sr+48*ms
+            fake[start:start+n]=source[:n]
+        return analyze([(i/sr,fake[i:i+480],flag if i==2*sr else 0)
+                        for i in range(0,len(fake),480)],[(1.,3.,n)])
+    for ms in (30,650):
+        result=trial(ms)
+        assert len(result)==1 and abs(result[0][0]-ms)<1 and ms<=result[0][1]<=ms+10
+    assert not trial(None) and not trial(30,1) and not trial(30,4)
+    print('Synthetic endpoint checks passed. No device used.')
 if '--selftest' in sys.argv:test();raise SystemExit()
 if '--consent' not in sys.argv:raise SystemExit('Explicit permission required')
 if output_muted():raise SystemExit('Default output muted. No capture started.')
@@ -96,4 +119,6 @@ with sd.OutputStream(device=device,channels=2,blocksize=480,samplerate=sr,latenc
         done.set()
         thread.join(1)
 print('closed',len(blocks),flush=True)
-if blocks:analyze(blocks,events)
+valid=analyze(blocks,events)
+print('valid output measurements',len(valid),'of 3')
+if len(valid)!=3:raise SystemExit('Insufficient acoustic evidence')

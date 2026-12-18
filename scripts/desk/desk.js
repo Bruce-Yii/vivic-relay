@@ -158,7 +158,10 @@ ws.onclose=()=>stop('Local sender disconnected.');
 ws.onmessage=({data})=>{
   const event=JSON.parse(data);
   if(event.ended){stop(event.ended);return;}
-  if(event.cancel){paused=near=false;hot=strong=0;cancelReply();}
+  // A partial may cancel the source before the speaker finishes the question.
+  // Release that turn's gate without cancelling a second time.
+  if(event.cancel||event.turnEnded){paused=near=false;hot=strong=quiet=0;}
+  if(event.cancel)cancelReply();
   if(typeof event.paused==='boolean'){
     paused=event.paused;near=false;hot=strong=0;
     if(paused)pauseReply();else playReply();

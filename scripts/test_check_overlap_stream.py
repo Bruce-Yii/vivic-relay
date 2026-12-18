@@ -1,6 +1,6 @@
 import unittest
 from pathlib import Path
-from overlap_metrics import nearest_rank, holdout_stats
+from overlap_metrics import nearest_rank, holdout_stats, passes_replay
 
 SOURCE = Path(__file__).with_name("check-overlap-stream.py")
 
@@ -40,6 +40,22 @@ class NearestRankTest(unittest.TestCase):
 
 
 class HoldoutStatsTest(unittest.TestCase):
+    def test_before_stop_is_not_a_hit_even_when_delivery_is_late(self):
+        row = action(0, -10)
+        row[4] += 100
+        result = holdout_stats([row], 1)
+        self.assertEqual(result['premature'], [0])
+        self.assertEqual(result['hits'], 0)
+        self.assertFalse(passes_replay(result))
+
+    def test_gate_pools_samples_and_rejects_errors(self):
+        fast = holdout_stats([action(0, 400), action(1, 500)], 2)
+        self.assertTrue(passes_replay(fast, holdout_stats([action(0, 900)], 1)))
+        self.assertFalse(passes_replay(fast, holdout_stats([action(0, 901)], 1)))
+        self.assertFalse(passes_replay(holdout_stats([action(0, 501)], 1)))
+        for rows in ([], [action(0, 200), action(0, 300)], [action(0, 200), action(1, 300)]):
+            self.assertFalse(passes_replay(fast, holdout_stats(rows, 1)))
+
     def test_all_hits(self):
         stats = holdout_stats([action(0, 300), action(1, 500), action(2, 900)], pairs=3)
         self.assertEqual(stats['hits'], 3)

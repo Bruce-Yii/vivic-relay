@@ -128,8 +128,9 @@ try{
       // Only yield the floor. Keep the original words for the final transcript.
       generation++;
       stopAt=at;
+      // A partial transcript can already have cancelled this same reply.
+      desk.notify({cancel:!interrupted,partial:'Stop detected'});
       fastStop=interrupted=true;
-      desk.notify({cancel:true,partial:'Stop detected'});
       sender.send('stop');
     };
     createInterface({input:keyword.stdout}).on('line',line=>{
@@ -216,7 +217,8 @@ try{
         else{
           paused=false;
           if(state.query?.index!==state.turns[0]?.index)generation++;
-          desk.notify({cancel:true});
+          if(!fastStop&&!interrupted)desk.notify({cancel:true});
+          else desk.notify({turnEnded:true});
         }
       }
       if(row.kind==='control' && !fastStop)sender?.send('stop');

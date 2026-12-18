@@ -5,8 +5,9 @@ The six replay speakers and validation speakers are excluded by speaker ID.
 from pathlib import Path
 import sys
 causal="--causal" in sys.argv
+streaming="--streaming" in sys.argv
 double="--double" in sys.argv
-mixed=causal or double or "--mixed" in sys.argv
+mixed=streaming or causal or double or "--mixed" in sys.argv
 context="--context" in sys.argv
 import hashlib, io, zipfile
 import numpy as np
@@ -15,9 +16,10 @@ import torch
 from torch import nn
 from stop_features import features
 
-torch.manual_seed(71 if mixed else 47)
+seed=307 if streaming else 71 if mixed else 47
+torch.manual_seed(seed)
 torch.set_num_threads(4)
-rng=np.random.default_rng(71 if mixed else 47)
+rng=np.random.default_rng(seed)
 root=Path(__file__).resolve().parents[1]
 z=zipfile.ZipFile(root/'work/mini_speech_commands.zip')
 groups=[[[],[],[]],[[],[],[]]]
@@ -30,7 +32,9 @@ for p in sorted(z.namelist()):
     wav=wav/max(1e-4,np.max(np.abs(wav)))
     active=np.flatnonzero(abs(wav)>.045)
     if not len(active):continue
-    test=int(hashlib.sha1(who.encode()).hexdigest()[:4],16)%10==0
+    bucket=int(hashlib.sha1(who.encode()).hexdigest()[:4],16)%10
+    if streaming and bucket==0:continue
+    test=bucket==(1 if streaming else 0)
     groups[int(test)][{'stop':1,'yes':2}.get(word,0)].append(wav[active[0]:])
 # Mix non-command meeting phrases as negatives, including acknowledgments.
 from scipy.signal import resample_poly
@@ -39,6 +43,8 @@ for path in sorted((root/'work/relay-speech').glob('*.wav')):
     if path.stem.endswith('-7'):continue
     wav,rate=sf.read(path)
     neg.append(resample_poly(wav,16000,rate))
+if streaming and len(neg)!=14:
+    raise SystemExit('Expected 14 meeting negatives. Prepare work/relay-speech with scripts/synthesize-relay.ps1.')
 print([list(map(len,g)) for g in groups],flush=True)
 
 def batch(g,n):
@@ -50,6 +56,24 @@ def batch(g,n):
         x[i,s:s+len(a)]+=v*a[:12800-s]
     for i,k in enumerate(y):
         start=rng.integers(0,5200)
+        if streaming:
+            # Classify the trailing PCM during an unfinished turn. Include
+            # partial acknowledgments as negatives, not just whole words.
+            positive=rng.random()<.35
+            y[i]=int(positive)
+            start=rng.integers(-600,8001)
+            if not positive and rng.random()<.2:
+                a=neg[rng.integers(len(neg))]
+                t=rng.integers(-9000,max(1,len(a)-3200))
+                if t<0:a=np.pad(a,(-t,0));t=0
+                x[i,:len(a[t:t+12800])]=a[t:t+12800]
+            else:
+                put(i,1 if positive else (2 if rng.random()<.55 else 0),
+                    start,rng.uniform(.35,1.15))
+            if rng.random()<.8:
+                put(i,2 if rng.random()<.75 else 0,
+                    start+rng.integers(-4800,1400),rng.uniform(.3,1.1))
+            continue
         if causal:
             # Teach the trailing window to recognize a partial word while
             # the other person is still talking. Randomize both onsets.
@@ -132,6 +156,10 @@ for step in range(last+1):
         with torch.no_grad():
             p=net(val).softmax(1)[:,1]
             print(step, (p[targets==1]>.85).float().mean().item(),(p[targets!=1]>.85).float().mean().item(),flush=True)
-        if step==last or (mixed and step in (600,1000)):
+        if streaming and step==last:
+            torch.onnx.export(net,x[:1],str(root/'work/stop-streaming.onnx'),
+                              opset_version=17,dynamo=False,dynamic_axes={'pcm':{0:'batch'}},
+                              input_names=['pcm'])
+        elif not streaming and (step==last or (mixed and step in (600,1000))):
             torch.onnx.export(net,x[:1],str(root/'work'/(f'stop-causal-{step}.onnx' if causal else f'stop-double-{step}.onnx' if double else f'stop-mixed-{step}.onnx' if mixed else 'stop-context.onnx' if context else 'stop.onnx')),opset_version=17,dynamo=False)
 

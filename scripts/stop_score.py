@@ -9,6 +9,7 @@ model=ort.InferenceSession(str(Path(__file__).with_name('stop.onnx')),opt,provid
 context=ort.InferenceSession(str(Path(__file__).with_name('stop-context.onnx')),opt,providers=['CPUExecutionProvider'])
 causal=ort.InferenceSession(str(Path(__file__).with_name('stop-causal.onnx')),opt,providers=['CPUExecutionProvider'])
 mixed=ort.InferenceSession(str(Path(__file__).with_name('stop-mixed.onnx')),opt,providers=['CPUExecutionProvider'])
+streaming=ort.InferenceSession(str(Path(__file__).with_name('stop-streaming.onnx')),opt,providers=['CPUExecutionProvider'])
 def probability(model,x):
     logits=model.run(None,{model.get_inputs()[0].name:x})[0][0]
     p=np.exp(logits-logits.max())
@@ -22,7 +23,16 @@ def score(samples):
     if ordinary>.90:return ordinary
     # Partial-word detection runs independently of transcription. Require
     # confirmation by a second network trained on complete mixed words.
-    if meeting>.5 and probability(causal,x)>.98 and probability(mixed,x)>.90:return 1.
+    partial=probability(causal,x)
+    if partial>.9:
+        full=probability(mixed,x)
+        if meeting>.5 and partial>.98 and full>.90:return 1.
+        # A single-speaker veto needs stronger corroboration on a mixture.
+        # The existing three-frame quorum applies to both paths.
+        if full>.65:
+            confirmed=probability(streaming,x)
+            if meeting>.5 and confirmed>.95:return 1.
+            if confirmed>.995 and full>.95 and partial>.95:return 1.
     return ordinary
 
 def detect(stream):

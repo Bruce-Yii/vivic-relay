@@ -7,6 +7,7 @@ import hashlib
 import io
 from pathlib import Path
 import subprocess
+import sys
 import zipfile
 
 import numpy as np
@@ -55,6 +56,21 @@ def check(label, samples, expected):
     return sum(results)
 
 if __name__ == '__main__':
+    if '--ack-only' in sys.argv:
+        from overlap_stop import overlap_stop
+        # Force the affirmative path even when the ASR would have returned
+        # a different word. Exercise both partial and final crops.
+        with zipfile.ZipFile(root/'work/mini_speech_commands.zip') as archive:
+            clips = list(words(archive, 'yes'))
+        if len(clips) != 75:
+            raise ValueError('Expected 75 affirmative speakers')
+        alarms = []
+        for i, sample in enumerate(clips):
+            audio = np.pad(sample, (0, 16000))
+            if any(overlap_stop('yes', audio[:n]) for n in (10240, 16000, len(audio))):
+                alarms.append(i)
+        print('Forced affirmative false triggers', len(alarms), 'of', len(clips), alarms)
+        raise SystemExit(int(bool(alarms)))
     failed = 0
     with zipfile.ZipFile(root/'work/mini_speech_commands.zip') as archive:
         for label, count in dict(yes=75,left=79,right=68,up=80,down=76,no=75,go=75).items():

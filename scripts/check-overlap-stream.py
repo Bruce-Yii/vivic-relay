@@ -1,16 +1,17 @@
 """Real-time regression for the original misses, plain yes and meeting acknowledgments."""
 from pathlib import Path
+from threading import Thread
 import subprocess, time, runpy, sys
 import numpy as np
 import soundfile as sf
 
-from overlap_metrics import holdout_stats
+from overlap_metrics import holdout_stats, passes_replay
 
 root=Path(__file__).resolve().parents[1]
 work=root/'work'
 if 'holdout' in globals():
     cases=holdout
-    assert len(cases) in (12,30) and all(len(case)==48000 for case in cases)
+    assert len(cases) in (12,30,48) and all(len(case)==48000 for case in cases)
     pairs=len(cases)//2
 else:
     if not (work/'room-missed.wav').exists():
@@ -26,6 +27,12 @@ else:
         cases.append(a[17*sr:19*sr])
         cases.append(np.zeros(sr))
 pcm=(np.concatenate(cases).clip(-1,1)*32767).astype('<i2').tobytes()
+if '--desk-stream' in sys.argv:
+    if 'holdout' not in globals():
+        raise SystemExit('Use check-stop-holdout.py --reserved --stream --desk-stream')
+    subprocess.run(['node','scripts/check-desk-overlap.mjs',str(pairs)],
+                   cwd=root,input=pcm,check=True)
+    raise SystemExit(0)
 with subprocess.Popen(['node','scripts/vivic-stream.mjs','--stdin','--timing','--check-stop'],cwd=root,
         stdin=subprocess.PIPE,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE) as p:
     startup=[]
@@ -34,12 +41,24 @@ with subprocess.Popen(['node','scripts/vivic-stream.mjs','--stdin','--timing','-
         if b' ready' in line:break
     else:
         raise RuntimeError(b''.join(startup).decode(errors='replace')[-1000:] or 'ASR did not become ready')
+    # Windows pipes can fill before the last frame of the 48-case replay.
+    # Drain diagnostics while feeding PCM so neither child blocks the other.
+    diagnostic=[]
+    reader=Thread(target=lambda: diagnostic.append(p.stderr.read()),daemon=True)
+    reader.start()
     start=time.monotonic()
     for i in range(0,len(pcm),640):
         time.sleep(max(0,start+i/32000-time.monotonic()))
         p.stdin.write(pcm[i:i+640])
         p.stdin.flush()
-    _,logs=p.communicate(timeout=30)
+    p.stdin.close()
+    try:
+        p.wait(timeout=30)
+    except subprocess.TimeoutExpired:
+        p.kill()
+        raise
+    reader.join()
+    logs=diagnostic[0]
     assert p.returncode==0
     actions=[line.split() for line in logs.decode().splitlines() if line.startswith('Timing') and line.split()[2] in ('keyword','overlap')]
     indices=[int(a[3])//3000 for a in actions]
@@ -64,3 +83,6 @@ with subprocess.Popen(['node','scripts/vivic-stream.mjs','--stdin','--timing','-
               'duplicates',stats['duplicates'],'false positives',len(false_hits),
               'nearest-rank p95 ms',stats['p95'],'max ms',stats['max'])
         if not stats['hits']:print('zero holdout hits: latency p95 and max undefined')
+        print('premature',stats['premature'],'cohort gate',passes_replay(stats))
+        if '--strict' in sys.argv and not passes_replay(stats):
+            raise SystemExit(1)
