@@ -4,7 +4,7 @@ A release lead says “Both platforms at 25%.” Someone interrupts with “Wait
 
 Relay retires the old preview, shows the current Jira assignee and visible blockers, and asks a human to confirm the comment. The assigned teammate can acknowledge that specific version. A later correction or changed evidence calls for review. Nothing here deploys software or changes the assignee.
 
-[项目进度表 · 2026-12-18](ROADMAP.md) · [Jira walkthrough](src/forge-app/RELAY-TEST.md) · [Dependencies](THIRD_PARTY.md)
+[项目进度表 · 2026-12-19](ROADMAP.md) · [Jira walkthrough](src/forge-app/RELAY-TEST.md) · [Dependencies](THIRD_PARTY.md)
 
 ## Try the meeting without Jira
 
@@ -22,6 +22,7 @@ npm ci
 npm run verify
 cd ../..
 node --test scripts/vivic-desk.test.mjs scripts/vivic-floor.test.mjs
+python scripts/test_check_overlap_stream.py
 node src/forge-app/scripts/build-meeting.mjs --demo
 python -m http.server 8080 --bind 127.0.0.1 --directory outputs/relay-room
 ```
@@ -32,8 +33,8 @@ Open [the local room](http://127.0.0.1:8080/). Choose **Try read-only example**,
 
 Use your own disposable Jira project and a signed-in Forge CLI. In `src/forge-app`, run `forge register` to create your own copy and replace the placeholder app ID. Run `forge deploy -e development` and `forge install -e development`. Choose Jira and your test site. Keep the generated manifest ID local.
 
-Open **VIVIC Relay** in the project or **VIVIC Relay meeting** on an issue. Use a test issue assigned to a second account, with a visible blocking link. Follow the [test guide](src/forge-app/RELAY-TEST.md). Treat missing visible evidence as unknown. Only confirm writes to test issues.
+Open **VIVIC Relay** in the project or **VIVIC Relay meeting** on an issue. Start with a test issue with a visible blocking link. Follow the [one-person walkthrough](src/forge-app/RELAY-TEST.md#one-person-verification) to check the final proposal and its receipt. A second account is needed only for acceptance. Treat missing visible evidence as unknown. Only confirm writes to test issues.
 
 ## Release status · 2026-12-18
 
-Codegeist 2026, Apps for Software Teams. Production 2.16.0 includes Relay. A test proposal posted through the meeting window on 2.15.0 was verified in Jira and read back again on 2.16.0. Independent installation and two-account acceptance still need live verification. [Voice mode](docs/RELAY-SPEECH-TEST.md) is experimental and needs separate local setup. No hosted installation, credentials, meeting recordings or private site configuration are included.
+Codegeist 2026, Apps for Software Teams. Production 2.17.0 includes Relay. A test proposal posted through the meeting window on 2.15.0 was verified in Jira and read back again on 2.16.0. Independent installation and two-account acceptance still need live verification. [Voice mode](docs/RELAY-SPEECH-TEST.md) is experimental and needs separate local setup. No hosted installation, credentials, meeting recordings or private site configuration are included.

@@ -5,7 +5,7 @@
  */
 import {spawn} from 'node:child_process';
 import {createServer} from 'node:http';
-import {devNull,constants,setPriority} from 'node:os';
+import {availableParallelism,devNull,constants,setPriority} from 'node:os';
 import {once} from 'node:events';
 import {createInterface} from 'node:readline';
 import {setTimeout as sleep} from 'node:timers/promises';
@@ -17,7 +17,7 @@ const {loadConfig}=await import(`../work/vivic-live/${revision}/src/config.ts`);
 const {RealtimeSession}=await import(`../work/vivic-live/${revision}/src/session.ts`);
 const {LocalStreamingAsr}=await import(`../work/vivic-live/${revision}/src/providers/localSpeech.ts`);
 const fastControl=revision==='vivic-live'?null:(await import(`../work/vivic-live/${revision}/src/controls.ts`)).classifyFastControl;
-import {likelyReply,shouldRevise,delayedAck,overlapControl,stopEvidence} from './vivic-floor.mjs';
+import {likelyReply,shouldRevise,delayedAck,overlapControl,stopEvidence,keywordStart} from './vivic-floor.mjs';
 import {makeRoom} from '../src/forge-app/src/live/room.js';
 import {readMeeting} from '../src/forge-app/src/core/meeting.js';
 
@@ -65,11 +65,13 @@ const silence=createServer((req,res)=>{
   res.writeHead(200,{'Content-Type':'text/event-stream'});
   res.end('data: {"choices":[{"delta":{"content":"[[SILENT]]"}}]}\n\ndata: [DONE]\n\n');
 });
+const asrThreads=Math.max(1,Math.min(3,availableParallelism()-1));
 const asr=spawn('python',['-u','scripts/vivic-asr.py'],
-  {cwd:root,stdio:['ignore','pipe','inherit'],windowsHide:true});
+  {cwd:root,stdio:['ignore','pipe','inherit'],windowsHide:true,
+    env:{...process.env,RELAY_ASR_THREADS:String(asrThreads)}});
 // One notch above normal for the bounded Windows speech worker only. Other
 // processes and system settings stay unchanged. Never request realtime.
-if(process.platform==='win32' && asr.pid){
+if(process.platform==='win32' && asr.pid && asrThreads>1){
   try{setPriority(asr.pid,constants.priority.PRIORITY_ABOVE_NORMAL);}
   catch{console.error('Using normal ASR scheduling');}
 }
@@ -113,6 +115,7 @@ try{
   },s=>state=s,()=>{});
   let pendingReply=false,interrupted=false,replyUntil=0;
   let fastStop=false,questionAt=0,generation=0,paused=false;
+  const keywordFrames=[];
   if(keyword){
     const detected=(at,kind,from)=>{
       if(!Number.isFinite(at)||desk?.ended||sent/32-at>(kind==='keyword'?300:1800))return;
@@ -129,7 +132,10 @@ try{
       desk.notify({cancel:true,partial:'Stop detected'});
       sender.send('stop');
     };
-    createInterface({input:keyword.stdout}).on('line',line=>detected(Number(line),'keyword'));
+    createInterface({input:keyword.stdout}).on('line',line=>{
+      const at=Number(line);
+      detected(at,'keyword',keywordStart(at,keywordFrames));
+    });
     lines.on('line',line=>{
       const match=/^overlap-stop (\d+) (\d+)$/.exec(line);
       if(match)detected(Number(match[1]),'overlap',Number(match[2]));
@@ -253,6 +259,10 @@ try{
     if(stdin && frame.length===640){
       let power=0;
       for(let i=0;i<640;i+=2)power+=frame.readInt16LE(i)**2;
+      if(keyword && power>320*32768**2*.0001){
+        keywordFrames.push(sent/32);
+        if(keywordFrames.length>80)keywordFrames.shift();
+      }
       consecutive=power>320*(32768*.036)**2?consecutive+1:0;
       if(consecutive>=3)voiced.push(sent/32);
       while(voiced.length && voiced[0]<sent/32-30000)voiced.shift();

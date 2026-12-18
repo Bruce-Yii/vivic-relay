@@ -25,6 +25,7 @@ assert.equal(speech.status,0,speech.stderr?.toString());
 const bytes=readFileSync('work/desk-controls.wav');
 const offset=bytes.indexOf('data',36)+8; assert.ok(offset===44||offset===46);
 const messages=[],commands=[];
+let stoppedAt;
 async function* frames(){
   const start=performance.now();
   for(let pos=offset;pos<bytes.length;pos+=640){
@@ -33,7 +34,11 @@ async function* frames(){
   }
 }
 globalThis.probeDesk={input:frames(),notify:m=>messages.push(m),end(){}};
-globalThis.probeLink={send(cmd,cue){commands.push(cmd);if(cue)setTimeout(()=>cue(cmd==='owner'?'person':'blocked'),80);},async flush(){}};
+globalThis.probeLink={send(cmd,cue){
+  commands.push(cmd);
+  if(cmd==='stop')stoppedAt=messages.length;
+  if(cue)setTimeout(()=>cue(cmd==='owner'?'person':'blocked'),80);
+},async flush(){}};
 let intercepted=0;
 registerHooks({load(url,context,next){
   const source=url.endsWith('/scripts/vivic-link.mjs')?'export const connectSender=()=>globalThis.probeLink;':
@@ -46,6 +51,9 @@ await Promise.all([import('./vivic-link.mjs'),import('./vivic-desk.mjs')]);
 assert.equal(intercepted,2);
 process.argv=[process.execPath,'vivic-stream.mjs','--desk','--jira'];
 await import('./vivic-stream.mjs');
+await sleep(100); // Also observe callbacks still pending when the stream drains.
+assert.ok(Number.isInteger(stoppedAt),'missing stop command');
+assert.ok(!messages.slice(stoppedAt).some(m=>m.clip),'late reply after stop');
 console.error(messages.filter(m=>m.text||m.clip),commands);
 assert.deepEqual(messages.filter(m=>'paused' in m).map(m=>m.paused),[true,false]);
 const late=messages.some(m=>m.label==='Question cancelled');

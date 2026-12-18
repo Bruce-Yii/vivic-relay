@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {likelyReply,shouldRevise,delayedAck,overlapControl,stopEvidence} from './vivic-floor.mjs';
+import {likelyReply,shouldRevise,delayedAck,overlapControl,stopEvidence,keywordStart} from './vivic-floor.mjs';
 
 test('readback templates do not become corrections, but explicit takeovers still win',()=>{
   assert.ok(likelyReply('This issue is assigned to an application account. Assign a person and review the new version before handing off.','owner'));
@@ -36,6 +36,25 @@ test('an overlapping stop needs an in-span keyword and never replaces business s
     assert.equal(overlapControl(text,'statement',200,1260,[1040]),false);
   assert.equal(overlapControl('yes','correction',200,1260,[1040]),false);
   assert.equal(overlapControl('yes','ack',200,2500,[1040]),false);
+});
+
+test('speech frames bridge detector skew but not a new onset or later input',()=>{
+  assert.equal(keywordStart(1300,[960,980,1000,1060,1120,1180,1240,1300,1320]),940);
+  assert.equal(keywordStart(1300,[1000,1080,1140,1200,1260,1300]),1060);
+  assert.equal(keywordStart(1300,[900,1400]),1300);
+  assert.equal(keywordStart(1300,[920,980,1040,1400]),900);
+  assert.equal(keywordStart(1300,[920,980,1040,1260]),1240);
+});
+
+test('cross-detector evidence intersects even if the keyword arrives first',()=>{
+  for(const reverse of [true,false]){
+    const s=stopEvidence();
+    const events=[['overlap',1000,400],['keyword',1040,981]];
+    if(reverse)events.reverse();
+    assert.deepEqual(events.map(row=>s.record(...row)),[true,false]);
+    assert.equal(s.record('keyword',1060,1001),true);
+    assert.deepEqual(s.hits,[1040,1060]);
+  }
 });
 
 test('two detectors agree on one stop without hiding the next speaker',()=>{

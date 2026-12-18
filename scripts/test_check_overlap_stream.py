@@ -1,0 +1,125 @@
+import unittest
+from pathlib import Path
+from overlap_metrics import nearest_rank, holdout_stats
+
+SOURCE = Path(__file__).with_name("check-overlap-stream.py")
+
+def action(case, offset_ms, case_ms=3000, onset_ms=400, kind='keyword'):
+    """One 'Timing ...' log row: sample position first, then event position."""
+    return ['Timing', 'x', kind, case * case_ms + onset_ms + offset_ms,
+            case * case_ms + onset_ms + offset_ms]
+
+
+class NearestRankTest(unittest.TestCase):
+    def test_empty_sample_is_none(self):
+        self.assertIsNone(nearest_rank([], 95))
+
+    def test_single_value(self):
+        self.assertEqual(nearest_rank([7], 95), 7)
+
+    def test_p95_of_three_takes_the_top(self):
+        self.assertEqual(nearest_rank([300, 900, 500], 95), 900)
+
+    def test_p95_of_twenty_is_the_nineteenth(self):
+        self.assertEqual(nearest_rank(list(range(1, 21)), 95), 19)
+
+    def test_p95_of_thirty_is_the_twenty_ninth(self):
+        self.assertEqual(nearest_rank(list(range(1, 31)), 95), 29)
+
+    def test_p100_is_the_maximum(self):
+        self.assertEqual(nearest_rank([4, 9, 1], 100), 9)
+
+    def test_percentile_is_clamped(self):
+        self.assertEqual(nearest_rank([4, 9, 1], 0), 1)
+        self.assertEqual(nearest_rank([4, 9, 1], 150), 9)
+
+    def test_input_is_not_reordered(self):
+        values = [3, 1, 2]
+        nearest_rank(values, 95)
+        self.assertEqual(values, [3, 1, 2])
+
+
+class HoldoutStatsTest(unittest.TestCase):
+    def test_all_hits(self):
+        stats = holdout_stats([action(0, 300), action(1, 500), action(2, 900)], pairs=3)
+        self.assertEqual(stats['hits'], 3)
+        self.assertEqual(stats['missed'], [])
+        self.assertEqual(stats['duplicates'], 0)
+        self.assertEqual(stats['false_hits'], [])
+        self.assertEqual(stats['p95'], 900)
+        self.assertEqual(stats['max'], 900)
+        self.assertEqual(stats['matched'], {0: 300, 1: 500, 2: 900})
+
+    def test_missed_case(self):
+        stats = holdout_stats([action(0, 300), action(2, 900)], pairs=3)
+        self.assertEqual(stats['hits'], 2)
+        self.assertEqual(stats['missed'], [1])
+        self.assertEqual(stats['p95'], 900)
+
+    def test_duplicate_keeps_first_event(self):
+        stats = holdout_stats([action(0, 300), action(0, 900), action(1, 500)], pairs=2)
+        self.assertEqual(stats['duplicates'], 1)
+        self.assertEqual(stats['hits'], 2)
+        self.assertEqual(stats['matched'], {0: 300, 1: 500})
+        self.assertEqual(stats['p95'], 500)
+
+    def test_false_positive_on_yes_only_case(self):
+        stats = holdout_stats([action(0, 300), action(1, 500), action(2, 120),
+                               action(3, 100)], pairs=2)
+        self.assertEqual(stats['false_hits'], [0, 1])
+        self.assertEqual(stats['hits'], 2)
+        self.assertEqual(stats['missed'], [])
+        self.assertEqual(stats['p95'], 500)
+
+    def test_zero_hits_is_distinguished(self):
+        stats = holdout_stats([], pairs=4)
+        self.assertEqual(stats['hits'], 0)
+        self.assertEqual(stats['missed'], [0, 1, 2, 3])
+        self.assertIsNone(stats['p95'])
+        self.assertIsNone(stats['max'])
+        self.assertEqual(stats['latencies'], [])
+
+    def test_only_false_positives_reports_zero_hits(self):
+        stats = holdout_stats([action(4, 100)], pairs=2)
+        self.assertEqual(stats['hits'], 0)
+        self.assertIsNone(stats['p95'])
+        self.assertIsNone(stats['max'])
+        self.assertEqual(stats['false_hits'], [2])
+
+    def test_matches_original_expressions(self):
+        actions = [action(0, 300), action(0, 350), action(1, 700), action(4, 120)]
+        pairs = 3
+        stats = holdout_stats(actions, pairs)
+        indices = [int(row[3]) // 3000 for row in actions]
+        delays = {}
+        for index, row in zip(indices, actions):
+            delays.setdefault(index, int(row[4]) - 3000 * index - 400)
+        self.assertEqual(stats['indices'], indices)
+        self.assertEqual(stats['delays'], delays)
+        self.assertEqual(stats['missed'], sorted(set(range(pairs)) - set(indices)))
+        self.assertEqual(stats['false_hits'], [i - pairs for i in indices if i >= pairs])
+        self.assertEqual(stats['duplicates'], len(indices) - len(delays))
+        self.assertEqual(stats['matched'], {k: v for k, v in delays.items() if k < pairs})
+
+    def test_overlap_rows_count_as_events(self):
+        stats = holdout_stats([action(0, 250, kind='overlap')], pairs=1)
+        self.assertEqual(stats['hits'], 1)
+        self.assertEqual(stats['matched'], {0: 250})
+
+
+class OriginalOutputTest(unittest.TestCase):
+    def test_original_prints_are_preserved(self):
+        text = SOURCE.read_text(encoding='utf-8')
+        for line in ("print('overlap',pairs-len(missed),'/',pairs,'missed',missed)",
+                     "print('yes-only triggers',false_hits,'duplicates',len(indices)-len(delays),",
+                     "print('first event from stop onset, stream ms',matched)",
+                     "if matched:print('median ms',np.median(list(matched.values())))"):
+            self.assertIn(line, text)
+
+    def test_zero_hit_marker_exists(self):
+        self.assertIn('zero holdout hits: latency p95 and max undefined',
+                      SOURCE.read_text(encoding='utf-8'))
+
+
+if __name__ == '__main__':
+    unittest.main()

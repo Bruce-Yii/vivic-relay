@@ -19,13 +19,14 @@ revision = "vivic-live" if os.getenv("RELAY_VIVIC_BASELINE") == "1" else "ae2f29
 sys.path.insert(0, str(root / "vivic-live" / revision / "local"))
 from asr_server import build
 
-model = build(str(root / "sherpa-onnx-streaming-paraformer-bilingual-zh-en"), 3, 450)
-finalizer = WhisperModel("base.en", device="cpu", compute_type="int8", cpu_threads=3,
+threads = max(1, min(3, int(os.getenv("RELAY_ASR_THREADS", "3"))))
+model = build(str(root / "sherpa-onnx-streaming-paraformer-bilingual-zh-en"), threads, 450)
+finalizer = WhisperModel("base.en", device="cpu", compute_type="int8", cpu_threads=threads,
                          download_root=str(root / "relay-hf"), local_files_only=True)
 
 
 def decode(audio):
-    segments, _ = finalizer.transcribe(audio, language="en", beam_size=5,
+    segments, _ = finalizer.transcribe(audio, language="en", beam_size=1 if threads == 1 else 5,
                                       condition_on_previous_text=False, temperature=0)
     return " ".join(s.text.strip() for s in segments).strip()
 
@@ -60,7 +61,7 @@ async def session(ws):
     fallback = None
     # A speculative Whisper pass shares the same worker as final decoding.
     # Skip it when the preceding final cost more than the lookahead window.
-    probe_budget = True
+    probe_budget = threads > 1
     control = ""
     checked_ack = detected_ack = False
     ack_word = ""
@@ -79,7 +80,9 @@ async def session(ws):
         frame = np.frombuffer(msg, "<i2").astype(np.float32) / 32768
         if onset is None and len(frame) and np.mean(frame * frame) > 0.0001:
             onset = total - len(msg)
-        if not probed and onset is not None and total-onset >= 640*32:
+        # On a constrained CPU leave partials to the main streaming decoder
+        # and the dedicated keyword worker instead of decoding each onset twice.
+        if threads > 1 and not probed and onset is not None and total-onset >= 640*32:
             probed = True
             offset = max(0, onset - 120*32 - (total-len(pcm)))
             first = np.frombuffer(pcm[offset:], "<i2").astype(np.float32)/32768
@@ -140,7 +143,7 @@ async def session(ws):
         base = (total - len(pcm)) // 32
         before = asyncio.get_running_loop().time()
         text = await asyncio.to_thread(decode, audio[span["start"]:end])
-        probe_budget = asyncio.get_running_loop().time() - before < .45
+        probe_budget = threads > 1 and asyncio.get_running_loop().time() - before < .45
         if not detected_ack and overlap_stop(text,audio[span["start"]:end+2400]):
             print('overlap-stop',total//32,base + span["start"]//16,flush=True)
         if text:

@@ -1,7 +1,7 @@
 # VIVIC Relay and Context Card for Jira — installation and test guide
 
-> **Production 2.12.0** includes VIVIC Relay and Context Card. Both Relay entry
-> points were verified on the existing Jira demo site. A separate installation
+> **Production 2.17.0** includes VIVIC Relay and Context Card. Earlier builds were
+> tested from both entry points on the demo site. A separate installation
 > on a second site using the distribution link is still pending.
 
 ## First run after installation
@@ -17,6 +17,20 @@
    The project page lists up to 50 visible open items. Use the issue action for other items.
 
 See the [full meeting walkthrough](RELAY-TEST.md) for optional voice input and write tests.
+
+## Verify a fresh installation
+
+Use a separate Jira site where you have permission to install apps. Start from
+the distribution link, select **Get app**, check the target site and review the
+permissions. Record the version shown in app management. Upgrading an existing
+installation or switching Forge environments does not exercise first install.
+
+Choose an open test issue with a visible blocking link. Note the assignee,
+blocker key and comment count in Jira. Repeat steps 1–3 above from both entry
+points on that issue. Check that the current scope is Android at 5%, the blocker
+matches Jira and the comment count stays unchanged after each run. Keep the
+site and issue identifiers in private test notes. Run the
+[two-person handoff](RELAY-TEST.md#two-person-handoff) separately.
 
 ## What this app does
 

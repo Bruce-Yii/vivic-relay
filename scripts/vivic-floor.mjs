@@ -31,19 +31,37 @@ export function overlapControl(text,kind,start,end,hits){
   return /^(?:[a-z]+[, ]+)?(?:yes|yeah)[.!]?$/iu.test(text.trim());
 }
 
+// Recover the voiced segment feeding the keyword model (800 ms PCM).
+// A gap of three quiet 20 ms frames separates turns. Ignore newer frames
+// when the keyword worker is behind the input stream.
+export function keywordStart(at,frames){
+  let start;
+  for(let i=frames.length-1;i>=0;i--){
+    const t=frames[i];
+    if(t>at+10)continue;
+    // stop_score checks energy over the trailing 300 ms. A decision may
+    // arrive in silence, after the last voiced frame in that window.
+    if(t<=at-800||(start===undefined?t<=at-300:start-t>=60))break;
+    start=t-20;
+  }
+  return Math.max(0,start??at);
+}
+
 // Deduplicate only across the two acoustic detectors, inside the same
 // observed speech interval. A new utterance needs no fixed cooldown.
 export function stopEvidence(){
-  const hits=[],spans=[];
+  const hits=[],starts=[],spans=[];
   return {hits,record(kind,at,start){
     if(kind==='keyword'){
+      const from=Number.isFinite(start)&&start<=at?start:at;
       hits.push(at);
-      if(hits.length>32)hits.shift();
-      return !spans.some(([from,to])=>at>=from&&at<=to);
+      starts.push(from);
+      if(hits.length>32){hits.shift();starts.shift();}
+      return !spans.some(([left,right])=>at>=left&&from<=right);
     }
     if(!Number.isFinite(start)||start<0||start>at)return false;
     spans.push([start,at]);
     if(spans.length>32)spans.shift();
-    return !hits.some(t=>t>=start&&t<=at);
+    return !hits.some((t,i)=>t>=start&&starts[i]<=at);
   }};
 }

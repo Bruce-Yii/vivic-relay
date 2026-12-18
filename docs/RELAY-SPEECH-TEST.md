@@ -32,6 +32,12 @@ To train the additional early detector, install PyTorch and ONNX, prepare the sp
 
 ### Decoder load
 
-The Windows sender requests above-normal priority only for its local speech child process, with three decoder threads. On a busy CPU the upstream short-word filter can discard delayed acknowledgments. Relay retains a local final only for a short affirmative with sustained speech in its original audio interval, tags it as local ASR, and counts recoveries in the replay report. Finite offline input waits up to 20 seconds for the recognizer to drain. Under simultaneous decoding load, a later stop may supersede resume before transcription completes. The six-turn probe deliberately flags that missed resume. Stop still wins.
+The local decoder uses up to three threads. With only two logical processors available it uses one thread, greedy decoding and no speculative second pass. The Windows sender requests above-normal priority only for the speech child when more than one decoder thread is available. On a busy CPU the upstream short-word filter can discard delayed acknowledgments. Relay retains a local final only for a short affirmative with sustained speech in its original audio interval, tags it as local ASR, and counts recoveries in the replay report. Finite offline input waits up to 20 seconds for the recognizer to drain. Under simultaneous decoding load, a later stop may supersede resume before transcription completes. The six-turn probe deliberately flags that missed resume. Stop still wins.
 
 The 12-turn fixed replay reports two separate counts. Text controls are recognized from the transcript alone. Playback stops also include an acoustic keyword in the exact time span of a short overlapping affirmative. Relay preserves the original words even when the detector stops playback. This evidence cannot create a Jira proposal or accept one. The timing column measures the input stream, not physical speaker silence.
+
+### Repeat the checks
+
+Run `python scripts/test_check_overlap_stream.py` for offline metric tests. With local speech fixtures installed, run `python scripts/check-stop-holdout.py --extra --stream` and then `python scripts/check-stop-holdout.py --reserved --stream`. Add `--trace` for per-event sample positions. Count missed pairs separately. P95 uses nearest rank across first hits. A successful replay process only means the measurement finished.
+
+On Windows with the local models, Microsoft David Desktop and Python psutil installed, run `python scripts/check-desk-load.py` separately. It runs three six-turn replays on two logical processors with a competing worker, checks that no reply arrives after Stop and reports the load as a percentage of one processor. The desk transport and Jira replies are simulated.

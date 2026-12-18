@@ -2,7 +2,7 @@
 
 ## Try a release decision without a microphone
 
-The installation page is titled **Context Card for Jira**. Choose **Get app**. Production 2.14.0 includes **VIVIC Relay** and **Try read-only example**. No audio setup, external API key or test comment is required.
+The installation page is titled **Context Card for Jira**. Choose **Get app**. Production 2.17.0 includes **VIVIC Relay** and **Try read-only example**. No audio setup, external API key or test comment is required.
 
 1. In a Jira project open **VIVIC Relay** and choose a work item. Alternatively open **VIVIC Relay meeting** under **More actions** on an issue. Check the issue key before continuing.
 2. Select **Try read-only example**. The two example statements are scripted. Jira supplies the visible issue status, assignment and blockers. The first proposal covers Android and iOS at 25%.
@@ -10,6 +10,12 @@ The installation page is titled **Context Card for Jira**. Choose **Get app**. P
 4. Ask **What’s blocking us?** or **Who owns it?**. Compare the answers with your work item. No visible blocker does not establish release approval. **Exit example** clears the sample turns. If a meeting is already in progress, finish it before starting an example.
 
 For a real proposal, enter your own text in a new meeting. Post only on an authorized test issue. A successful post is a Jira comment, not a deployment. If confirmation fails, inspect Jira comments before any retry. A two-minute reservation helps prevent duplicate submissions of the same version.
+
+## One-person verification
+
+1. Note the current comment count on an open test issue with a blocking link. Run the read-only steps above from **VIVIC Relay** in project navigation and again from **More actions** on the same issue. Compare the blocker key with Jira. Exit the example and verify the comment count is unchanged.
+2. If a tracked test proposal already exists, use **Check latest handoff** in an empty meeting. Otherwise, on an authorized disposable issue only, add “Both platforms at 25%”, check the turn, then add “Wait, Android only at 5%. Hold iOS. Pause if errors reach 1%.” Check the second turn and confirm that only the correction is proposed. Post once and use **Check posted handoff**.
+3. Compare the returned ID and wording with the latest native Jira comment. Readback must add no comment. On your own unassigned or self-assigned proposal, check that no acceptance time or acceptance button appears. Stop here. A separate assignee must accept their own handoff. Reassignment invalidates the earlier proposal.
 
 ## Meeting desk with browser echo cancellation
 
@@ -49,7 +55,7 @@ Before typing, check **Jira evidence** for the issue status, assignee, visible b
 
 Use two human accounts that can see the same test issue and blocking links. A different view of the dependencies requires a fresh check. Assign it to the receiving teammate before the proposing teammate posts. The app never changes the assignment.
 
-1. On an authorized test issue, the proposer checks the exact proposal and posts it. Save the returned comment ID. If tracking is unavailable, inspect Jira before doing anything else. Do not post again to recover the receipt.
+1. On an authorized test issue, the proposer checks the exact proposal and posts it. Compare the returned comment ID with the one in Jira. Verify that exactly one new comment appeared and that it contains only the final proposal. The proposer must have no acceptance action. If tracking is unavailable, inspect Jira before doing anything else. Do not post again to recover the receipt.
 2. The second user opens an empty meeting for that issue or the Relay issue panel and chooses **Check latest handoff**. Confirm the comment ID, proposal, current assignee and blocking links. Previous versions of the app did not index proposals.
 3. Only the assigned teammate who did not post the proposal should see **I accept this handoff**. This saves responsibility for this version in Forge. It does not authorize a rollout or post a Jira comment.
 4. Both users should check again and see the same timestamp. Change the proposal or assignee on a test issue and check again. The old acceptance must not carry over. A newer comment, a different issue version, a visibility mismatch or a changed blocking link also requires a fresh review.

@@ -138,6 +138,6 @@ export async function handoff(client,store,key,actor,expected=null) {
   if(current?.sourceId!==sourceId)return changed(current);
   return {ok:true,version,commentId:id,plan:lines[1],assignee:evidence.assignee,
     sourceId,evidence,acceptedAt,canAccept:canAccept && !acceptedAt,
-    reason:evidence.appAssignee?'Assign a person and review the new version.':!owner?'No assignee.':owner===latest.author.accountId?'The proposer cannot accept their own handoff.':
+    reason:evidence.appAssignee?'Assign a person and review the new version.':!owner?'No assignee. Assign a teammate in Jira, then review a new proposal.':owner===latest.author.accountId?'The proposer cannot accept their own handoff. Assign a different teammate in Jira and review a new proposal.':
       'Only the assigned teammate can accept this version.'};
 }

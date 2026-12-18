@@ -6,7 +6,7 @@ import {badIssue} from './fixtures.js';
 
 async function setup({fail=false,author='host',accountType='atlassian'}={}){
   const issue=badIssue(),db=new Map();
-  issue.fields.assignee={accountId:'qa',displayName:'Sam',accountType};
+  issue.fields.assignee=accountType===null?null:{accountId:'qa',displayName:'Sam',accountType};
   let comment,writes=0;
   const store={
     get:async key=>db.get(key),
@@ -73,7 +73,19 @@ test('the author cannot attest for a second person, even if self-assigned',async
   const f=await setup({author:'qa'});
   const h=await f.invoke();
   assert.equal(h.canAccept,false);
+  assert.match(h.reason,/different teammate/);
   assert.equal((await f.invoke('qa',h.version)).ok,false);
+});
+
+test('a solo proposer can read an unassigned receipt without implying that anyone accepted',async()=>{
+  const f=await setup({accountType:null});
+  const receipt=await f.invoke('host');
+  assert.equal(receipt.commentId,'102');
+  assert.equal(receipt.canAccept,false);
+  assert.equal(receipt.acceptedAt,null);
+  assert.match(receipt.reason,/No assignee.*review a new proposal/);
+  assert.equal((await f.invoke('host',receipt.version)).ok,false);
+  assert.equal(f.writes,1);
 });
 
 test('reassignment, blocker changes, deletion, edited or copied comments withdraw the receipt',async()=>{
@@ -384,4 +396,55 @@ test('the posting room reads only its own receipt, without accepting it or losin
   await room.checkHandoff();
   assert.equal(state.receiptTurn,null);
   assert.equal(reads,3);
+});
+
+test('the proposer loses a receipt after reassignment, access loss or comment replacement',async()=>{
+  for(const change of [
+    f=>{f.issue.fields.assignee={accountId:'second',displayName:'Lee'};},
+    f=>{f.client.getIssueRaw=async()=>{throw Error('403');};},
+    f=>{f.comment.id='103';}
+  ]){
+    const f=await setup(),calls=[];
+    let state;
+    const room=makeRoom(action=>{calls.push(action);return f.invoke('host');},s=>state=s,()=>{});
+    await room.checkHandoff();
+    const first=state.handoff;
+    assert.equal(first.canAccept,false);
+    assert.equal(first.acceptedAt,null);
+    assert.equal((await f.invoke('host',first.version)).ok,false);
+    change(f);
+    await room.refresh();
+    assert.equal(state.handoff,null);
+    assert.match(state.notice,/fresh check/);
+    assert.equal(JSON.stringify(state).includes(first.version),false);
+    assert.equal(JSON.stringify(state).includes('Android'),false);
+    await room.checkHandoff();
+    assert.equal(state.handoff,null);
+    assert.deepEqual(calls,['readHandoff','readHandoff','readHandoff']);
+    assert.equal(f.writes,1);
+  }
+});
+
+test('an in-flight readback by the initiator is dropped when the version is replaced and the old reply arrives late',async()=>{
+  const f=await setup(),late=Promise.withResolvers();
+  let state,reads=0;
+  const stale=await f.invoke('host');
+  const room=makeRoom(()=>++reads===1?late.promise:f.invoke('host'),s=>state=s,()=>{});
+  const reading=room.checkHandoff();
+  assert.equal(state.reading,true);
+  f.comment.updated='2026-12-19T04:00:00Z';
+  room.deskRevision();
+  assert.equal(state.reading,false);
+  late.resolve(stale);
+  await reading;
+  assert.equal(state.handoff,null);
+  assert.equal(state.receiptTurn,null);
+  assert.equal(state.accepting,false);
+  assert.equal(state.posting,false);
+  assert.match(state.notice,/Restate/);
+  await room.checkHandoff();
+  assert.equal(reads,2);
+  assert.notEqual(state.handoff.version,stale.version);
+  assert.equal(state.handoff.version,(await f.invoke('host')).version);
+  assert.equal(state.handoff.canAccept,false);
 });

@@ -18,5 +18,6 @@ jobs:
       - run: npm run verify
         working-directory: src/forge-app
       - run: node --test scripts/vivic-desk.test.mjs scripts/vivic-floor.test.mjs
+      - run: python3 scripts/test_check_overlap_stream.py
       - run: node src/forge-app/scripts/build-meeting.mjs --demo
       - run: cmp outputs/relay-room/VIVIC-Relay.html demo/VIVIC-Relay.html

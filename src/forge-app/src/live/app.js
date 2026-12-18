@@ -134,7 +134,7 @@ export async function mount({invoke, context}) {
           node(review,'p',h.plan,'box');
           node(review,'p','Acceptance records responsibility for this version only. It does not approve release or change the assignee.','muted');
           if(h.acceptedAt)node(review,'p',h.assignee+' accepted · '+new Date(h.acceptedAt).toLocaleString());
-          else if(s.receiptTurn)node(review,'p','Waiting for the assigned teammate to accept. '+(h.reason||''));
+          else if(s.receiptTurn)node(review,'p','Not accepted. '+(h.reason||'Check the assignee in Jira.'));
           else if(h.canAccept){
             const actions=node(review,'div','','row');
             button(actions,isDemo?'Simulate acceptance as Sam':'I accept this handoff',()=>{

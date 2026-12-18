@@ -3,6 +3,9 @@ from pathlib import Path
 import subprocess, time, runpy, sys
 import numpy as np
 import soundfile as sf
+
+from overlap_metrics import holdout_stats
+
 root=Path(__file__).resolve().parents[1]
 work=root/'work'
 if 'holdout' in globals():
@@ -46,14 +49,18 @@ with subprocess.Popen(['node','scripts/vivic-stream.mjs','--stdin','--timing','-
     else:
         # Group by detection sample. Latency is measured at the receiving end
         # of the stream, never at the physical speaker.
-        delays={}
-        for index,row in zip(indices,actions):
-            delays.setdefault(index,int(row[4])-3000*index-400)
-        missed=sorted(set(range(pairs))-set(indices))
-        false_hits=[i-pairs for i in indices if i>=pairs]
+        if '--trace' in sys.argv:
+            for row in logs.decode().splitlines():
+                if row.startswith(('Timing','Corroborated stop')):print(row)
+        stats=holdout_stats(actions,pairs)
+        delays,missed,false_hits=stats['delays'],stats['missed'],stats['false_hits']
+        matched=stats['matched']
         print('overlap',pairs-len(missed),'/',pairs,'missed',missed)
         print('yes-only triggers',false_hits,'duplicates',len(indices)-len(delays),
               'corroborations merged',logs.count(b'Corroborated stop'))
-        matched={k:v for k,v in delays.items() if k<pairs}
         print('first event from stop onset, stream ms',matched)
         if matched:print('median ms',np.median(list(matched.values())))
+        print('holdout hits',stats['hits'],'/',pairs,'missed',len(missed),
+              'duplicates',stats['duplicates'],'false positives',len(false_hits),
+              'nearest-rank p95 ms',stats['p95'],'max ms',stats['max'])
+        if not stats['hits']:print('zero holdout hits: latency p95 and max undefined')
