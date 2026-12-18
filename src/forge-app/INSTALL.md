@@ -1,8 +1,16 @@
 # VIVIC Relay and Context Card for Jira — installation and test guide
 
-> **Production 2.17.0** includes VIVIC Relay and Context Card. Earlier builds were
-> tested from both entry points on the demo site. A separate installation
-> on a second site using the distribution link is still pending.
+> **Production 2.17.0** was tested from both entry points on the existing
+> demo site. A fresh installation on another site remains unverified.
+
+## Install from the competition entry
+
+1. A site administrator opens the complete distribution link supplied with the
+   submission. The public source repository does not include this private link.
+2. Check for **Context Card for Jira** and **For Jira**. Choose **Get app**,
+   select the intended Jira Cloud site and review the permissions below.
+3. After installation, open a work item. A reviewer on an installed site can
+   go directly to the read-only example. No Forge CLI or local audio setup is needed.
 
 ## First run after installation
 
@@ -14,7 +22,9 @@
 3. Click **What’s blocking us?** and compare the answer with the visible issue links.
    An empty list cannot establish approval. **Exit example** clears both turns.
 4. To switch issues, open **VIVIC Relay** in project navigation and pick another work item.
-   The project page lists up to 50 visible open items. Use the issue action for other items.
+   The project page lists up to 50 visible open items. If the tab is hidden, open **More**.
+   If the page stays on loading bars, open the issue action in step 1 and retry
+   the project page later. Record the two outcomes separately.
 
 See the [full meeting walkthrough](RELAY-TEST.md) for optional voice input and write tests.
 
@@ -47,27 +57,19 @@ desk can receive a generic audio category when you explicitly enable desk summar
 
 | Requirement | Notes |
 |---|---|
-| A Jira Cloud site | Free sites from https://developer.atlassian.com/cloud/ are enough |
-| Site admin rights on that site | Needed to install the app |
-| A project with at least one issue | The issue does not need to be real |
-| **Rovo enabled on the site** | **Required to install.** See the note below. |
+| Jira Cloud site and an administrator | The administrator installs the app once. |
+| A project with a readable open issue | Use a test issue with a visible blocking link for the walkthrough. |
+| Permission to add comments | Required only for an authorized write test. |
+| A second assigned person | Required for an acceptance, optional for a readback. |
+| Rovo access | Needed to test the Rovo agent. Installation without Rovo has not been verified. |
 
 ### One build, one installation link
 
-There is a single build and a single installation link: the issue panel, the Rovo agent, the
-Rovo skill and the MCP server ship together. You do not need to edit the manifest or run any
-Forge command — an earlier version of this guide told judges to strip the Rovo modules and
-re-deploy, which does not work, because the app belongs to the submitter's account and a
-judge cannot deploy it.
-
-### If Rovo is not available on your site
-
-The app declares `rovo:agent`, `rovo:skill` and `rovo:mcp`, and Atlassian refuses to install
-an app whose modules the site cannot host. So a site without Rovo cannot install this app at
-all — this is an Atlassian platform rule, not a choice this app made.
-
-The Codegeist development sites are provisioned with Rovo Enterprise, and a standard Atlassian
-Cloud trial may not have it. If installation fails, check the site permissions, Rovo availability and the exact error before retrying.
+The distribution includes Relay, the Context Card panel, the Rovo agent, skill and MCP tools.
+If your site rejects the bundled Rovo modules, you cannot install this app
+by choosing a different link. All modules ship together.
+If installation fails, record the error and the site's available products and permissions.
+Do not edit the app manifest to work around an installation failure.
 
 ### What is and is not verified
 
@@ -86,13 +88,7 @@ numbers in this guide are reproducible rather than illustrative. Two things can 
 without any code change, and both are visible in the panel: the calendar, when an untouched
 issue passes 14 days, and the comment count, which the *Urgent but undiscussed* hint reads.
 
-## Step 1 — Install the app
-
-1. Open the complete installation link supplied with the submission. The Atlassian listing is **Context Card for Jira**. Check that it says **For Jira**, then choose **Get app**.
-2. Choose a Jira Cloud site you administer. After installation, look for **VIVIC Relay** in project navigation.
-3. Review the requested scopes and click **Accept**.
-
-The app requests only:
+## Step 1 — Review permissions
 
 - **Read Jira work** — to read the issue fields it analyses.
 - **Write Jira work** — to post a card or a reviewed proposal as a comment after confirmation.
@@ -108,11 +104,8 @@ with the [read-only example](RELAY-TEST.md) before trying any write operations.
 2. Above the **Activity** panel, click the **Context Card** button.
 3. The panel shows a readiness score out of 100, a verdict sentence, and a list of gaps.
 
-The panel appears on any issue you can **edit**. Every Jira call runs as you (`asUser()`),
-so the app can never show you an issue you could not already read — but Atlassian only
-renders the issue-panel button for users with edit permission on that issue. If you can open
-an issue but cannot edit it, the button will not appear; that is Jira's rule for issue panels,
-not something this app controls.
+If the panel is missing, check your issue permissions and whether the app is
+enabled for the project. The issue action and the panel are separate entry points.
 
 Each gap shows three things: the Jira field it came from, a one-sentence explanation, and
 the literal evidence — for example `Assignee: unassigned` or the actual text of the
@@ -159,9 +152,9 @@ That contrast — zero versus 100 — is the fastest way to see what the app is 
 
 ### Post the card
 
-Click **Post as comment**. The card appears on the issue's timeline as formatted ADF
-content. This is the only action in the app that writes data, and it never edits your
-fields.
+On an authorized test issue, **Post as comment** writes the readiness card to Jira.
+A confirmed Relay proposal also creates a Jira comment. Neither action changes
+the issue fields. Skip both writes during a read-only walkthrough.
 
 ## Step 3 — Verify the panel handles the boring cases
 
@@ -178,8 +171,9 @@ These are the cases that break naive apps. Each one is something you can actuall
 
 ### What this does not test
 
-The app stores nothing about your issues and makes no background calls, so there is no
-state to inspect after the fact. The whole behaviour is visible in the panel.
+While an active meeting is visible, Relay periodically checks the issue again.
+Forge storage holds proposal fingerprints and acceptance times. The proposed
+text is read back from the latest Jira comment.
 
 ## Step 4 — Verify the Rovo agent
 
@@ -187,7 +181,7 @@ state to inspect after the fact. The whole behaviour is visible in the panel.
 2. Ask about an issue that exists on your site, using its real key:
    `Is <YOUR-KEY> ready to start?` — for example `Is PROJ-1 ready to start?` if your project
    key is `PROJ`.
-3. The **Context Card Agent** answers with the verdict, the gaps with their evidence, and
+3. The **VIVIC Relay** answers with the verdict, the gaps with their evidence, and
    the questions to ask.
 
 > The agent's conversation starters mention a sample key. If that issue does not exist on
@@ -227,7 +221,7 @@ the worst offenders first.
 
 | Symptom | Cause and fix |
 |---|---|
-| No **Context Card** button on an issue | Atlassian only shows an issue-panel button to users who can **edit** that issue. Check your permission on it. If you can edit it and the button is still missing, open **Apps → Manage apps → Context Card** and confirm the app is enabled for this project. |
+| No **Context Card** button on an issue | Check issue permissions. If the button is still missing, open **Apps → Manage apps → Context Card** and confirm the app is enabled for this project. |
 | Panel says "Context Card could not load" | Reopen the issue. If it persists, the app needs reinstalling — the message under the heading names the specific Jira error. |
 | Rovo answers "I could not find that tool" | Rovo must be enabled on the site, and the agent must be enabled under **Apps → Manage apps → Context Card**. |
 | Agent says the issue was not found | You named an issue that does not exist on this site. Use a key from your own project. |
@@ -246,5 +240,4 @@ or change them.
 
 ## Uninstall
 
-**Jira settings → Apps → Manage apps → Context Card → Uninstall.** Nothing persists: the
-app stores no issue content.
+**Jira settings → Apps → Manage apps → Context Card → Uninstall.** Review any posted Jira comments separately. Uninstalling Relay is not a cleanup procedure for those comments.

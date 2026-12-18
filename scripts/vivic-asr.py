@@ -4,6 +4,7 @@ import os
 import json
 import re
 import sys
+from time import perf_counter
 from pathlib import Path
 # Do not busy-wait for decoder workers while the meeting desk is streaming.
 os.environ.setdefault("OMP_WAIT_POLICY", "PASSIVE")
@@ -13,6 +14,7 @@ import websockets
 from faster_whisper import WhisperModel
 from faster_whisper.vad import get_speech_timestamps, VadOptions
 from overlap_stop import overlap_stop
+from short_turn import decode_turn
 
 root = Path(__file__).resolve().parents[1] / "work"
 revision = "vivic-live" if os.getenv("RELAY_VIVIC_BASELINE") == "1" else "ae2f295f2"
@@ -21,14 +23,30 @@ from asr_server import build
 
 threads = max(1, min(3, int(os.getenv("RELAY_ASR_THREADS", "3"))))
 model = build(str(root / "sherpa-onnx-streaming-paraformer-bilingual-zh-en"), threads, 450)
-finalizer = WhisperModel("base.en", device="cpu", compute_type="int8", cpu_threads=threads,
-                         download_root=str(root / "relay-hf"), local_files_only=True)
+
+
+def load_finalizer(name):
+    return WhisperModel(name, device="cpu", compute_type="int8", cpu_threads=threads,
+                        download_root=str(root / "relay-hf"), local_files_only=True)
+
+
+finalizer = load_finalizer("base.en")
+short_model = None
+if threads == 1 and os.getenv("RELAY_SHORT_ASR", "1") == "1":
+    try:
+        short_model = load_finalizer("tiny.en")
+    except (OSError, RuntimeError, ValueError):
+        print("Optional tiny.en unavailable. Using base.en.", file=sys.stderr)
+
+
+def transcribe(decoder, audio):
+    segments, _ = decoder.transcribe(audio, language="en", beam_size=1 if threads == 1 else 5,
+                                      condition_on_previous_text=False, temperature=0)
+    return " ".join(s.text.strip() for s in segments).strip()
 
 
 def decode(audio):
-    segments, _ = finalizer.transcribe(audio, language="en", beam_size=1 if threads == 1 else 5,
-                                      condition_on_previous_text=False, temperature=0)
-    return " ".join(s.text.strip() for s in segments).strip()
+    return decode_turn(audio, transcribe, finalizer, short_model)
 
 
 def early_stop(samples):
@@ -56,6 +74,7 @@ async def session(ws):
     pcm = bytearray()
     previous = ""
     seq = total = checked = 0
+    vad_cost = vad_calls = 0
     onset = None
     probed = False
     fallback = None
@@ -120,7 +139,10 @@ async def session(ws):
             continue
         checked = total
         audio = np.frombuffer(pcm, "<i2").astype(np.float32) / 32768
+        scan = perf_counter()
         spans = get_speech_timestamps(audio, VadOptions(min_silence_duration_ms=450, speech_pad_ms=240))
+        vad_cost += perf_counter() - scan
+        vad_calls += 1
         if not spans:
             if len(pcm) > 32000:
                 pcm = pcm[-16000:]
@@ -141,11 +163,17 @@ async def session(ws):
             frames = audio[-16000:].reshape(-1, 320)
             end = len(audio) - 16000 + (int(np.argmin(np.mean(frames ** 2, axis=1))) + 1) * 320
         base = (total - len(pcm)) // 32
-        before = asyncio.get_running_loop().time()
+        before = perf_counter()
         text = await asyncio.to_thread(decode, audio[span["start"]:end])
-        probe_budget = threads > 1 and asyncio.get_running_loop().time() - before < .45
+        decoded = perf_counter()
+        probe_budget = threads > 1 and decoded - before < .45
         if not detected_ack and overlap_stop(text,audio[span["start"]:end+2400]):
             print('overlap-stop',total//32,base + span["start"]//16,flush=True)
+        if os.environ.get("RELAY_ASR_PROFILE") == "1":
+            print("ASR profile", seq, "vad calls", vad_calls, "vad ms", round(vad_cost*1000),
+                  "decode ms", round((decoded-before)*1000),
+                  "overlap ms", round((perf_counter()-decoded)*1000), file=sys.stderr, flush=True)
+        vad_cost = vad_calls = 0
         if text:
             await ws.send(json.dumps(dict(key=str(seq), text=text, definite=True,
                                            start_ms=base + span["start"]//16, end_ms=base + end//16)))

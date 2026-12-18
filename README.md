@@ -4,7 +4,7 @@ A release lead says “Both platforms at 25%.” Someone interrupts with “Wait
 
 Relay retires the old preview, shows the current Jira assignee and visible blockers, and asks a human to confirm the comment. The assigned teammate can acknowledge that specific version. A later correction or changed evidence calls for review. Nothing here deploys software or changes the assignee.
 
-[项目进度表 · 2026-12-19](ROADMAP.md) · [Jira walkthrough](src/forge-app/RELAY-TEST.md) · [Dependencies](THIRD_PARTY.md)
+[项目进度表 · 2026-12-19](ROADMAP.md) · [Install from the competition entry](src/forge-app/INSTALL.md) · [Jira walkthrough](src/forge-app/RELAY-TEST.md) · [Dependencies](THIRD_PARTY.md)
 
 ## Try the meeting without Jira
 
@@ -23,6 +23,7 @@ npm run verify
 cd ../..
 node --test scripts/vivic-desk.test.mjs scripts/vivic-floor.test.mjs
 python scripts/test_check_overlap_stream.py
+python scripts/test_short_turn.py
 node src/forge-app/scripts/build-meeting.mjs --demo
 python -m http.server 8080 --bind 127.0.0.1 --directory outputs/relay-room
 ```
@@ -37,4 +38,4 @@ Open **VIVIC Relay** in the project or **VIVIC Relay meeting** on an issue. Star
 
 ## Release status · 2026-12-18
 
-Codegeist 2026, Apps for Software Teams. Production 2.17.0 includes Relay. A test proposal posted through the meeting window on 2.15.0 was verified in Jira and read back again on 2.16.0. Independent installation and two-account acceptance still need live verification. [Voice mode](docs/RELAY-SPEECH-TEST.md) is experimental and needs separate local setup. No hosted installation, credentials, meeting recordings or private site configuration are included.
+Codegeist 2026, Apps for Software Teams. Production 2.17.0 includes Relay. A test proposal posted through the meeting window on 2.15.0 was verified in Jira and read back again on 2.16.0 and 2.17.0. Both meeting entry points on the demo site passed the read-only correction check on 2.17.0. Independent installation and two-account acceptance still need live verification. [Voice mode](docs/RELAY-SPEECH-TEST.md) is experimental and needs separate local setup. No hosted installation, credentials, meeting recordings or private site configuration are included.
