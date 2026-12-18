@@ -227,3 +227,43 @@ test('a stalled read releases the room, a late result stays retired and writes s
     assert.equal(meetingRequest(()=>pending,name,{}),pending);
   }
 });
+
+test('empty or failed Jira search still accepts scoped keys and keeps cancellation read-only',async()=>{
+  const {projectPicker}=await import('../src/live/app.js');
+  for(const result of [null,{ok:false},{ok:true,issues:[]}]){
+    const elements={},$=id=>elements[id]??={textContent:''};
+    const selected=[];
+    let close;
+    projectPicker($,'OPS',result,key=>selected.push(key),async cb=>{close=cb;});
+    assert.equal($('recent').hidden,true);
+    assert.equal($('chooser').hidden,false);
+    await $('createIssue').onclick();
+    close({payload:[]});
+    assert.equal($('lookupHelp').textContent,'');
+    $('directKey').focus=()=>{};
+    close({payload:[{issueId:'10101'}]});
+    assert.match($('lookupHelp').textContent,/new key/);
+    const submit=value=>{
+      $('directKey').value=value;
+      $('lookup').onsubmit({preventDefault(){}});
+    };
+    for(const bad of ['OPS2-1','OPS-0','OPS-3-4','OPS-1?x','<img>'])submit(bad);
+    $('issues').options=[{value:'OPS-98'}];
+    $('issues').disabled=true;
+    submit('OPS-98');
+    assert.deepEqual(selected,[]);
+    $('issues').disabled=false;
+    submit(' ops-98 ');
+    assert.deepEqual(selected,['OPS-98']);
+    assert.equal($('lookupHelp').textContent,'');
+  }
+});
+
+test('project picker keeps direct lookup when Jira cannot open its creation dialog',async()=>{
+  const {projectPicker}=await import('../src/live/app.js');
+  const elements={},$=id=>elements[id]??={};
+  projectPicker($,'OPS',null,()=>assert.fail(),async()=>{throw Error();});
+  await $('createIssue').onclick();
+  assert.match($('lookupHelp').textContent,/toolbar/);
+  assert.equal($('chooser').hidden,false);
+});

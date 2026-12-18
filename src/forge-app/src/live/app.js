@@ -30,15 +30,71 @@ export function meetingRequest(invoke,name,data){
   return Promise.race([pending,timeout]).finally(()=>clearTimeout(timer));
 }
 
-export async function mount({invoke, context}) {
-  const $ = id => document.getElementById(id);
-  function node(parent,tag,text,cls='') {
-    const el = document.createElement(tag);
-    el.textContent=text;
-    el.className=cls;
-    parent.append(el);
-    return el;
+function node(parent,tag,text,cls='') {
+  const el = document.createElement(tag);
+  el.textContent=text;
+  el.className=cls;
+  parent.append(el);
+  return el;
+}
+
+export function projectPicker($, project, result, choose, createIssue){
+  const items=result?.ok && Array.isArray(result.issues)?result.issues:null;
+  $('chooser').hidden=false;
+  $('recent').hidden=!items?.length;
+  $('startupTitle').textContent=items?.length?'Choose a work item to begin':
+    items?'No visible open work items':'Recent work items unavailable';
+  $('startupHelp').textContent=items?.length?
+    'Try a read-only example or start your own meeting. Switching work items clears the current session.':
+    'Enter a key from '+project+' or create a work item in Jira. Jira checks your permissions.';
+  $('retry').hidden=!!items?.length;
+  $('directKey').placeholder=project+'-1';
+  const select=value=>{
+    $('lookupHelp').textContent='';
+    $('directKey').value='';
+    $('issues').value=value;
+    choose(value);
+  };
+  for(const item of items||[]){
+    node($('issues'),'option',item.key+' · '+item.summary).value=item.key;
   }
+  $('issues').onchange=()=>select($('issues').value);
+  $('lookup').onsubmit=event=>{
+    event.preventDefault();
+    if($('issues').disabled)return;
+    const next=$('directKey').value.trim().toUpperCase();
+    if(!next.startsWith(project+'-') || !/^[A-Z][A-Z0-9_]*-[1-9][0-9]*$/.test(next)){
+      $('lookupHelp').textContent='Use a key from this project, such as '+project+'-1.';
+      return;
+    }
+    if(!Array.from($('issues').options).some(o=>o.value===next)){
+      node($('issues'),'option',next).value=next;
+    }
+    $('recent').hidden=false;
+    select(next);
+  };
+  if(!createIssue)return;
+  const button=$('createIssue');
+  button.hidden=false;
+  button.onclick=async()=>{
+    $('lookupHelp').textContent='';
+    try{
+      await createIssue(event=>{
+        const created=event?.payload??event;
+        if(created?.length){
+          $('lookupHelp').textContent='Enter the new key from Jira or retry the list once Jira has indexed it.';
+          $('directKey').focus();
+        }
+      });
+    }catch{
+      $('lookupHelp').textContent='Use Create in the Jira toolbar, then enter the new key here.';
+    }
+  };
+}
+
+export async function mount({invoke, context, createIssue}) {
+  const $ = id => document.getElementById(id);
+
   function button(parent,label,handler,disabled=false,cls='') {
     const el=node(parent,'button',label,cls);
     el.disabled=disabled;
@@ -92,7 +148,7 @@ export async function mount({invoke, context}) {
     $('status').className=active?'muted on':'muted';
     $('status').textContent=audio==='listening'?'Listening':active?'Checking…':'Mic off';
     $('reset').disabled=s.posting;
-    $('issues').disabled=s.posting;
+    $('issues').disabled=$('directKey').disabled=$('openKey').disabled=s.posting;
     $('add').disabled=s.posting;
     $('draft').disabled=s.posting;
     $('importer').hidden=!!s.turns.length || !key;
@@ -335,25 +391,18 @@ export async function mount({invoke, context}) {
       const project=ctx.extension.project.key;
       $('key').textContent=project+' · Loading work items…';
       $('startupTitle').textContent='Loading work items…';
-      const result=await waitForJira(()=>invoke('meetingChoices',{}),$);
-      if(!result?.ok)throw Error();
-      $('chooser').hidden=!result.issues.length;
-      $('startupTitle').textContent=result.issues.length?'Choose a work item to begin':'No visible open work items';
-      $('startupHelp').textContent=result.issues.length?
-        'Try a read-only example or start your own meeting. Switching work items clears the current session.':
-        'Open VIVIC Relay meeting from the actions menu of a Jira issue you can read.';
-      $('retry').hidden=!!result.issues.length;
+      const result=await waitForJira(()=>invoke('meetingChoices',{}),$).catch(()=>null);
       $('key').textContent=project;
-      for (const item of result.issues) {
-        node($('issues'),'option',item.key+' · '+item.summary).value=item.key;
-      }
-      $('issues').onchange=()=>{
+      const projectId=ctx.extension.project.id;
+      projectPicker($,project,result,next=>{
+        if(next===key)return;
         clearRoom();
-        key=$('issues').value;
+        key=next;
+        $('createIssue').hidden=!!key||!createIssue||!projectId;
         $('key').textContent=key||project;
         render(state);
         refresh();
-      };
+      },createIssue && projectId ? close=>createIssue(String(projectId),close) : null);
       return;
     }
     if (!key) throw Error();

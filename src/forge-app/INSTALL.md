@@ -1,12 +1,7 @@
 # VIVIC Relay and Context Card for Jira — installation and test guide
 
-> **Production 2.22.0** rejects edited proposal comments, even if their original text is restored.
-> Production 2.21.0 checks for a known comment permission denial before reserving a proposal.
-> Production 2.20.0 lets authors withdraw an outdated proposal after rechecking Jira.
-> On 2.19.0, cancelling withdrawal
-> in the issue panel left the original proposal visible in the meeting.
-> **Production 2.18.0** was tested from both entry points on the existing
-> demo site. A fresh installation on another site remains unverified.
+> **Production 2.23.0** supports direct lookup by work item key on the Jira project page.
+> The existing demo site has Relay installed. Independent installation on a second site remains unverified.
 
 ## Install from the competition entry
 
@@ -14,8 +9,16 @@
    submission. The public source repository does not include this private link.
 2. Check for **Context Card for Jira** and **For Jira**. Choose **Get app**,
    select the intended Jira Cloud site and review the permissions below.
-3. After installation, open a work item. A reviewer on an installed site can
+3. After installation, open a work item or the **VIVIC Relay** project page. A reviewer on an installed site can
    go directly to the read-only example. No Forge CLI or local audio setup is needed.
+
+## Starting with an empty project
+
+Open **VIVIC Relay** in the project navigation. If you have a work item, enter its key
+and select **Open**. This works independently of the recent list. Use a key from the current project.
+If you have no work items, **Create in Jira** opens Jira’s own form. Cancel to leave Jira unchanged.
+Only submit that form if you intend to create a real work item. Then enter its key in Relay.
+If creation is unavailable, ask a project member for an existing key you can read.
 
 ## First run after installation
 
@@ -27,7 +30,7 @@
 3. Click **What’s blocking us?** and compare the answer with the visible issue links.
    An empty list cannot establish approval. **Exit example** clears both turns.
 4. To switch issues, open **VIVIC Relay** in project navigation and pick another work item.
-   The project page lists up to 50 visible open items. If the tab is hidden, open **More**.
+   The project page lists up to 50 visible open items. Enter a key directly for older items. If the tab is hidden, open **More**.
    If the page stays on loading bars, open the issue action in step 1 and retry
    the project page later. Record the two outcomes separately.
 

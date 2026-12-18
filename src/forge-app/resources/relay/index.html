@@ -12,8 +12,15 @@
 <p id="startupHelp">Your meeting starts after the work item is confirmed.</p>
 <button id="retry" hidden>Retry connection</button>
 </div>
-<div id="chooser" hidden><label for="issues">Meeting issue · up to 50 recent open items</label>
+<div id="chooser" hidden><div id="recent"><label for="issues">Meeting issue · up to 50 recent open items</label>
 <select id="issues"><option value="">Choose a work item…</option></select></div>
+<form class="row" id="lookup">
+<label for="directKey">Work item key</label>
+<input id="directKey" maxlength="64" autocomplete="off" required>
+<button id="openKey" type="submit">Open</button>
+<button id="createIssue" type="button" hidden>Create in Jira</button>
+</form>
+<p role="status" id="lookupHelp"></p></div>
 <div class="row"><h1>Meeting notes</h1><span class="muted" id="count">0 turns</span></div>
 <div id="trial" hidden>
   <strong id="trialTitle"></strong>

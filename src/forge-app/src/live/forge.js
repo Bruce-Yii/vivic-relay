@@ -1,3 +1,6 @@
 import { invoke, view } from '@forge/bridge';
 import { mount } from './app.js';
-mount({invoke,context:()=>view.getContext()});
+import { CreateIssueModal } from '@forge/jira-bridge';
+mount({invoke,context:()=>view.getContext(),
+  createIssue:(projectId,onClose)=>new CreateIssueModal({context:{projectId},onClose}).open()
+});

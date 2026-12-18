@@ -16,3 +16,7 @@ button,select,textarea{font:inherit;font-size:14px;border-radius:6px;padding:8px
 .changes{margin:10px 0 16px;border-left:3px solid #148477;padding-left:14px}
 .changes p{margin:3px 0 10px}.changes .prior{color:#596b83;text-decoration:line-through}
 .changes .current{font-weight:600;color:#075d54}
+
+#lookup{margin-top:12px;gap:8px;font-size:14px}
+#directKey{min-width:90px;width:110px;flex:1;border:1px solid #8590a2;border-radius:5px;padding:8px;font:inherit}
+#lookupHelp:not(:empty){margin-top:8px;color:#44546f;font-size:14px}
