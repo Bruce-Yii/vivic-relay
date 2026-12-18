@@ -8,7 +8,12 @@ export function makeRoom(invoke, render, interrupt, now=Date.now) {
   let stream = meetingStream(), seq = 0, deskChanges = 0;
   const guard = reviewGate();
   let state;
-  function set(patch) { state = {...state,...patch}; render(state); }
+  function set(patch) {
+    // Never retain a withdrawal-only token past the corresponding review.
+    if ('handoff' in patch && !('retirement' in patch)) patch.retirement=null;
+    state = {...state,...patch};
+    render(state);
+  }
   function reset() {
     if (state?.posting) return;
     guard.invalidate();
@@ -120,7 +125,7 @@ export function makeRoom(invoke, render, interrupt, now=Date.now) {
   // Reuse the live review path, including invalidation of late Jira responses.
   // An example cannot become a writable meeting without resetting the room.
   function tryRelease(){
-    if(state.posting || state.reading || state.handoff || state.example>=2 ||
+    if(state.posting || state.reading || state.handoff || state.retirement || state.example>=2 ||
         (!state.example && state.turns.length) || state.turns.length>=200)return;
     const step=state.example+1;
     set({example:step});
@@ -214,14 +219,17 @@ export function makeRoom(invoke, render, interrupt, now=Date.now) {
         return;
       }
       const verified=result?.evidence && result.sourceId;
-      set({handoff:valid?result:null,reading:false,accepting:false,posting:false,
+      const old=!writing && result?.kind==='recheck' && result.retirement;
+      const retire=old?.stale && old.canWithdraw && old.version && old.commentId &&
+        (!pinned || old.commentId===pinned)?old:null;
+      set({handoff:valid?result:null,retirement:retire,reading:false,accepting:false,posting:false,
         evidence:verified?result.evidence:null,observedAt:verified?Date.now():null,sourceId:verified?result.sourceId:null,
         sourceError:'',notice:valid?'':result?.kind==='recheck'?result.message:pinned?'This comment is no longer the latest verified handoff. Check Jira before continuing.':writing?'Acceptance unconfirmed. Check the latest handoff before retrying.':
           'No current handoff verified. Check the latest Jira comment and permissions.'});
     });
   }
   async function withdraw(expected){
-    if(!expected?.canWithdraw || expected!==state.handoff || state.example ||
+    if(!expected?.canWithdraw || (expected!==state.handoff && expected!==state.retirement) || state.example ||
        state.posting || state.reading || state.refreshing || state.selected)return;
     interrupt();
     guard.invalidate();

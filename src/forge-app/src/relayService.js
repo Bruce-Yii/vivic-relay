@@ -99,6 +99,10 @@ export async function relayReview(client, key, input, publish = false, store = n
 // Access is checked as the caller on every read. Never copy Jira comment
 // text into storage or return a participant's account ID to the browser.
 export async function handoff(client,store,key,actor,expected=null) {
+  return resolveHandoff(client,store,key,actor,expected,false);
+}
+
+async function resolveHandoff(client,store,key,actor,expected,withdrawing) {
   const unavailable={ok:false,message:'No current handoff could be verified. Check the latest Jira comment.'};
   if(!key || (!actor && expected!==null))return unavailable;
   const source=await readSource(client,key);
@@ -112,16 +116,28 @@ export async function handoff(client,store,key,actor,expected=null) {
   const id=String(latest.id);
   const saved=await store.get('relay-proposal-'+digest([raw.id,id]));
   if(!saved)return missing;
-  if(saved.sourceId!==sourceId)return changed(source);
   const lines=latest.body.content.map(block=>block?.type==='paragraph' && block.content?.length===1 &&
     block.content[0]?.type==='text'?block.content[0].text:null);
   if(digest(lines)!==saved.body || !latest.author?.accountId)return changed(source);
   const owner=raw.fields.assignee?.accountId;
-  const version=digest([raw.id,id,sourceId,saved.body,latest.updated,latest.author.accountId]);
+  const version=digest([raw.id,id,saved.sourceId,saved.body,latest.updated,latest.author.accountId]);
   const slot='relay-accepted-'+version;
   const retired='relay-retired-'+version;
   const withdrawn={...missing,kind:'recheck',
     message:'The proposer withdrew this handoff. Keep the comment as history and review a new proposal.'};
+  if(saved.sourceId!==sourceId){
+    // A changed issue must never revive an acceptance. The author can still
+    // retire the original receipt after reviewing a new, withdrawal-only token.
+    if(expected!==null)return changed(source);
+    if(await store.get(retired))return withdrawn;
+    if(!actor || actor!==latest.author.accountId)return changed(source);
+    const current=await readSource(client,key);
+    if(current?.sourceId!==sourceId)return changed(current);
+    return {...changed(current),retirement:{
+      commentId:id,canWithdraw:true,stale:true,...(withdrawing?{original:version}:{}),
+      version:digest(['withdraw',version,sourceId])
+    }};
+  }
   const canAccept=!evidence.appAssignee && !!actor && !!owner && owner===actor && actor!==latest.author.accountId;
   if(expected!==null){
     if(!canAccept || expected!==version)return unavailable;
@@ -154,9 +170,10 @@ export async function handoff(client,store,key,actor,expected=null) {
 export async function withdrawHandoff(client,store,key,actor,version) {
   const unavailable={ok:false,message:'Withdrawal unconfirmed. Check the latest handoff.'};
   if(!actor || !version || typeof version!=='string')return unavailable;
-  const current=await handoff(client,store,key,actor);
-  if(!current.canWithdraw || current.version!==version)return unavailable;
-  const slot='relay-retired-'+version;
+  const checked=await resolveHandoff(client,store,key,actor,null,true);
+  const current=checked.ok?checked:checked.retirement;
+  if(!current?.canWithdraw || current.version!==version)return unavailable;
+  const slot='relay-retired-'+(current.original || version);
   try{
     await store.set(slot,{at:new Date().toISOString()},createOnly);
   }catch{

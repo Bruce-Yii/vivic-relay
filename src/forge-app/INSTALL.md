@@ -1,8 +1,8 @@
 # VIVIC Relay and Context Card for Jira — installation and test guide
 
-> **Production 2.19.0** was checked on the demo site. Cancelling withdrawal
+> **Production 2.20.0** lets authors withdraw an outdated proposal after rechecking Jira.
+> On 2.19.0, cancelling withdrawal
 > in the issue panel left the original proposal visible in the meeting.
-> Confirmation of withdrawal was only tested offline.
 > **Production 2.18.0** was tested from both entry points on the existing
 > demo site. A fresh installation on another site remains unverified.
 

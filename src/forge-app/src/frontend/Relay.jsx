@@ -59,6 +59,10 @@ export function Relay({ issueKey }) {
       if(result?.ok && result.version && (!writing || (result.version===expected.version && result.acceptedAt))){
         current.current=result;
         setState({handoff:result});
+      }else if(!writing && result?.kind==='recheck' && result.retirement?.stale &&
+               result.retirement.canWithdraw && result.retirement.commentId && result.retirement.version){
+        current.current=result.retirement;
+        setState({handoff:result.retirement});
       }else setState({error:writing?'Acceptance unconfirmed. Check the latest handoff.':result?.kind==='recheck'?result.message:'No current handoff verified. Check the latest comment and permissions.'});
     });
   }
@@ -87,11 +91,13 @@ export function Relay({ issueKey }) {
     {state.notice && <Text>{state.notice}</Text>}
     {state.handoff && <Stack space="space.100">
       <Text weight="semibold">{issueKey} · Comment {state.handoff.commentId}</Text>
-      <Text>{state.handoff.plan}</Text>
-      {state.handoff.evidence.pending.map(d=><Text key={d.key}>Blocked by {d.key} · {d.status || 'Unknown'}</Text>)}
-      <Text size="small">Responsibility for this version only. No release approval or reassignment.</Text>
-      {state.handoff.acceptedAt?<Text>{state.handoff.assignee} accepted · {state.handoff.acceptedAt}</Text>:
-        state.handoff.canAccept?<Button onClick={()=>checkHandoff(state.handoff)}>I accept this handoff</Button>:<Text>{state.handoff.reason}</Text>}
+      {state.handoff.stale?<Text>Outdated proposal. This cannot be accepted. Check the original Jira comment before withdrawing it.</Text>:<>
+        <Text>{state.handoff.plan}</Text>
+        {state.handoff.evidence.pending.map(d=><Text key={d.key}>Blocked by {d.key} · {d.status || 'Unknown'}</Text>)}
+        <Text size="small">Responsibility for this version only. No release approval or reassignment.</Text>
+        {state.handoff.acceptedAt?<Text>{state.handoff.assignee} accepted · {state.handoff.acceptedAt}</Text>:
+          state.handoff.canAccept?<Button onClick={()=>checkHandoff(state.handoff)}>I accept this handoff</Button>:<Text>{state.handoff.reason}</Text>}
+      </>}
       {state.handoff.canWithdraw && (state.confirming?<Stack space="space.100">
         <Text>This version cannot be accepted again. Any earlier acceptance becomes historical. The Jira comment stays. This cannot be undone.</Text>
         <ButtonGroup>

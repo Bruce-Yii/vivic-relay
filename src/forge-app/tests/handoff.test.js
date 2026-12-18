@@ -506,3 +506,24 @@ test('a lost or mismatched withdrawal response never reports success or retries'
     assert.equal(state.handoff,null);
   }
 });
+
+test('an outdated receipt offers withdrawal only, never acceptance',async()=>{
+  let state;
+  const calls=[];
+  const room=makeRoom(async(action,payload)=>{
+    calls.push(action);
+    if(action==='readHandoff')return {ok:false,kind:'recheck',message:'Outdated',
+      retirement:{commentId:'88',stale:true,canWithdraw:true,version:'retire'}};
+    assert.equal(action,'withdrawHandoff');
+    assert.deepEqual(payload,{version:'retire'});
+    return {ok:true,withdrawn:true,commentId:'88',version:'retire'};
+  },s=>state=s,()=>{});
+  await room.checkHandoff();
+  assert.equal(state.handoff,null);
+  assert.equal(state.retirement.stale,true);
+  await room.checkHandoff(state.retirement);
+  assert.deepEqual(calls,['readHandoff']);
+  await room.withdraw(state.retirement);
+  assert.match(state.notice,/withdrawn/);
+  assert.deepEqual(calls,['readHandoff','withdrawHandoff']);
+});

@@ -23,8 +23,10 @@ test('Relay edits discard late reviews and double clicking sends only the curren
     addComment:async (_,body) => {comments.push(body);return '20001';},
   };
   const stalled = Promise.withResolvers();
-  let checks = 0, withdrawals=0;
+  let checks = 0, withdrawals=0, expired=false;
   const invoke = async (key,payload) => {
+    if(key==='readHandoff' && expired)return {ok:false,kind:'recheck',
+      retirement:{stale:true,canWithdraw:true,version:'v2',commentId:'112'}};
     if(key==='readHandoff')return {ok:true,canWithdraw:true,version:'v1',commentId:'111',
       plan:'Previous version',evidence:{pending:[]},reason:'Waiting for the assignee.'};
     if(key==='withdrawHandoff'){
@@ -54,6 +56,13 @@ test('Relay edits discard late reviews and double clicking sends only the curren
   await act(async()=>{await Promise.all([confirmWithdrawal(),confirmWithdrawal()]);});
   assert.equal(withdrawals,1);
   assert.match(JSON.stringify(ui.toJSON()),/Handoff withdrawn/);
+  expired=true;
+  await act(async()=>button('Check latest handoff')());
+  assert.match(JSON.stringify(ui.toJSON()),/Outdated proposal/);
+  assert.doesNotMatch(JSON.stringify(ui.toJSON()),/I accept this handoff|Previous version/);
+  act(()=>button('Withdraw this handoff')());
+  act(()=>button('Cancel')());
+  assert.equal(withdrawals,1);
   act(()=>button('Review a meeting')());
   edit('Old plan');
   act(()=>button('Check Jira')());

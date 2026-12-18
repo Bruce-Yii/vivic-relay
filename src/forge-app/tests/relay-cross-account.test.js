@@ -328,3 +328,49 @@ test('withdrawal is not claimed after a storage error and never follows a reassi
   assert.equal((await withdraw(w,'host',h.version)).ok,false);
   assert.equal((await w.read('replacement')).kind,'recheck');
 });
+
+test('a changed source lets only the author retire the last exact comment after a fresh check',async()=>{
+  const w=world();
+  const {commentId}=await w.propose('host');
+  const old=await w.read('host');
+  const initial=w.issue.fields.updated;
+  w.issue.fields.updated='later';
+  const view=await w.read('host');
+  assert.equal(view.ok,false);
+  assert.equal(view.plan,undefined);
+  assert.equal(view.acceptedAt,undefined);
+  assert.equal(view.retirement.commentId,commentId);
+  assert.equal(JSON.stringify(view).includes(old.version),false);
+  assert.notEqual(view.retirement.version,old.version);
+  const token=view.retirement.version;
+  assert.equal((await w.read('qa')).retirement,undefined);
+  assert.equal((await w.read('qa',token)).ok,false);
+  assert.equal((await withdraw(w,'qa',token)).ok,false);
+  assert.equal((await withdraw(w,'host',old.version)).ok,false);
+  w.issue.fields.updated='later again';
+  assert.equal((await withdraw(w,'host',token)).ok,false);
+  const fresh=(await w.read('host')).retirement;
+  assert.equal((await withdraw(w,'host',fresh.version)).withdrawn,true);
+  assert.match((await w.read('host')).message,/withdrew/);
+  w.issue.fields.updated=initial;
+  assert.match((await w.read('qa')).message,/withdrew/);
+  assert.equal((await w.read('qa',old.version)).ok,false);
+  assert.equal(w.posts,1);
+  assert.equal(w.slots().length,0);
+});
+
+test('an obsolete withdrawal cannot target a replacement, edited comment or inaccessible issue',async()=>{
+  const w=world();
+  await w.propose('host');
+  w.issue.fields.updated='later';
+  const token=(await w.read('host')).retirement.version;
+  w.denied.add('host');
+  await assert.rejects(withdraw(w,'host',token),/403/);
+  w.denied.clear();
+  w.comments[0].body.content[1].content[0].text='Edited';
+  assert.equal((await w.read('host')).retirement,undefined);
+  assert.equal((await withdraw(w,'host',token)).ok,false);
+  await w.propose('host','New proposal');
+  assert.equal((await withdraw(w,'host',token)).ok,false);
+  assert.equal((await w.read('qa')).canAccept,true);
+});

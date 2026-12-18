@@ -15,6 +15,16 @@ def replay(votes, samples):
 
 
 class PrefixTest(unittest.TestCase):
+    def test_bundled_models_run_on_cpu(self):
+        samples=np.zeros(12800,dtype='float32')
+        x=worker.features(samples[None])
+        for name in ('model','context','causal','mixed','streaming','guard','paired','double','affirmative'):
+            with self.subTest(name=name):
+                model=getattr(worker,name,None) or getattr(review,name)
+                self.assertTrue(0 <= worker.probability(model,x) <= 1)
+        self.assertLessEqual(worker.score(samples),.90)
+        self.assertFalse(worker.mixed_prefix(samples,640))
+
     def test_silence_never_probed(self):
         self.assertEqual(replay([],np.zeros(32000)), ([],[]))
 

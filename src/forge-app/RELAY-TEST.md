@@ -2,7 +2,7 @@
 
 ## Try a release decision without a microphone
 
-The installation page is titled **Context Card for Jira**. Choose **Get app**. Production 2.19.0 includes **VIVIC Relay** and **Try read-only example**. No audio setup, external API key or test comment is required.
+The installation page is titled **Context Card for Jira**. Choose **Get app**. Production 2.20.0 includes **VIVIC Relay** and **Try read-only example**. No audio setup, external API key or test comment is required.
 
 1. In a Jira project open **VIVIC Relay** and choose a work item. Alternatively open **VIVIC Relay meeting** under **More actions** on an issue. On narrow screens, look under **More** in the project navigation. Check the issue key before continuing.
 2. Select **Try read-only example**. The two example statements are scripted. Jira supplies the visible issue status, assignment and blockers. The first proposal covers Android and iOS at 25%.
@@ -77,6 +77,12 @@ A correction in your local meeting retires the preview only. When a posted decis
 2. Open **Withdraw this handoff**. Opening the confirmation does not change the record. To leave the version active, close the details or choose **Cancel** in the panel.
 3. Only for a version intended for permanent retirement, confirm the withdrawal. The original comment remains in Jira. No additional comment is posted. An earlier acceptance is historical. A real withdrawal cannot be undone.
 4. Have the other user refresh and verify that the prior version is no longer offered for acceptance. Even a stale open button must fail. Check the comment count and ask Rovo again. The retired proposal must no longer appear as current. To resume the handoff, review and post a new version.
+
+### When Jira changes after the post
+
+If you see **Outdated proposal**, compare the comment number with the latest Jira comment. Review its wording in Jira. Relay hides the old plan and disables acceptance. Only the author can withdraw that proposal, and only while the original matching comment is still the latest visible one. If Jira changes during confirmation, check the handoff again before retrying.
+
+After withdrawal, reopen the meeting and the issue panel. Both should report that the proposer withdrew the handoff. Verify the original comment is still present exactly once.
 
 ## Cross-check in Rovo
 

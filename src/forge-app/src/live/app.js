@@ -70,7 +70,7 @@ export async function mount({invoke, context}) {
     $('startup').hidden=!!key;
     $('reset').hidden=!key;
     $('reset').textContent=step?'Exit example':'Clear session';
-    $('trial').hidden=!key || (!step && (s.turns.length>0 || !!s.handoff || s.reading ||
+    $('trial').hidden=!key || (!step && (s.turns.length>0 || !!s.handoff || !!s.retirement || s.reading ||
       s.posting || paired || !!$('draft').value.trim() || !['off','pack'].includes(audio)));
     $('trialTitle').textContent=['Try a release decision','1 of 2 · Initial plan','2 of 2 · Revised plan'][step];
     $('trialText').textContent=[
@@ -157,20 +157,24 @@ export async function mount({invoke, context}) {
         if(earlier)node(review,'p','Local changes do not retire a posted handoff. Check the earlier comment before relying on it.','muted');
         const row=node(review,'div','','row');
         button(row,s.reading?'Checking handoff…':earlier?'Review earlier handoff':s.receiptTurn?'Check posted handoff':'Check latest handoff',()=>room.checkHandoff(null,earlier),s.refreshing || s.reading || s.posting);
-        if(s.handoff){
-          const h=s.handoff;
-          node(review,'h3',(isDemo?'Simulation · ':'')+'Proposal · Comment '+h.commentId);
-          node(review,'p',h.plan,'box');
-          node(review,'p','Acceptance records responsibility for this version only. It does not approve release or change the assignee.','muted');
-          if(h.acceptedAt)node(review,'p',h.assignee+' accepted · '+new Date(h.acceptedAt).toLocaleString());
-          else if(s.receiptTurn)node(review,'p','Not accepted. '+(h.reason||'Check the assignee in Jira.'));
-          else if(h.canAccept){
-            const actions=node(review,'div','','row');
-            button(actions,isDemo?'Simulate acceptance as Sam':'I accept this handoff',()=>{
-              if(!['checking','listening'].includes(audio) && !$('draft').value.trim())room.checkHandoff(h);
-            },active || s.refreshing || !!$('draft').value.trim(),'primary');
-            if(active || $('draft').value.trim())node(review,'p','Finish listening and clear any unfinished text before accepting.');
-          }else node(review,'p',h.reason);
+        if(s.handoff || s.retirement){
+          const h=s.handoff || s.retirement;
+          node(review,'h3',(isDemo?'Simulation · ':'')+(h.stale?'Outdated proposal':'Proposal')+' · Comment '+h.commentId);
+          if(h.stale){
+            node(review,'p','This proposal cannot be accepted. Check the original comment in Jira before withdrawing it.');
+          }else{
+            node(review,'p',h.plan,'box');
+            node(review,'p','Acceptance records responsibility for this version only. It does not approve release or change the assignee.','muted');
+            if(h.acceptedAt)node(review,'p',h.assignee+' accepted · '+new Date(h.acceptedAt).toLocaleString());
+            else if(s.receiptTurn)node(review,'p','Not accepted. '+(h.reason||'Check the assignee in Jira.'));
+            else if(h.canAccept){
+              const actions=node(review,'div','','row');
+              button(actions,isDemo?'Simulate acceptance as Sam':'I accept this handoff',()=>{
+                if(!['checking','listening'].includes(audio) && !$('draft').value.trim())room.checkHandoff(h);
+              },active || s.refreshing || !!$('draft').value.trim(),'primary');
+              if(active || $('draft').value.trim())node(review,'p','Finish listening and clear any unfinished text before accepting.');
+            }else node(review,'p',h.reason);
+          }
           if(h.canWithdraw){
             const box=node(review,'details','');
             node(box,'summary','Withdraw this handoff');
