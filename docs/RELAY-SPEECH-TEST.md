@@ -110,6 +110,17 @@ On Windows with the local models, Microsoft David Desktop and Python psutil inst
 
 Read `PCM input lag ms` as the difference between the scheduled and actual delivery time of each 20 ms frame. The report shows the 95th percentile, maximum and last frame. A late sender can make the decoder appear faster by stretching the replay. Inspect this line alongside `keyword`, `final control` and the returned clips. A cancelled owner query means Stop arrived before the answer could be played. Report cancellations separately from completed answers. None of these timestamps measure speaker silence.
 
+## Two commands in quick succession
+
+The local detector normally suppresses duplicate events for 1.1 seconds. A new voiced onset can now end that lock after at least 300 ms of quiet following both the previous detection and the last voiced frame. It keeps the quiet lead-in so a low-energy consonant crossing the frame boundary survives.
+
+Run these from the repository root with the same Mini Speech Commands archive and local speech environment.
+
+- `python scripts/check-overlap-stream.py --rapid` feeds the Node stream at real time. After a 350 ms gap, all nine Stop → Stop pairs produced two acoustic events and all nine Stop → Yes pairs produced just one. The three recordings of each word are reused. This scores event positions, not speaker silence.
+- `python scripts/check-stop-negatives.py --after-stop` tests the keyword worker alone. A fixed short Stop precedes each new word by 350 ms. Second Stop detections rose from 36/58 to 53/58. All 528 non-command follow-ups avoided a second trigger on both versions. The five remaining misses also failed in isolation at the same sample positions. This check exits with an error on any miss or false trigger.
+
+Sequential speech and simultaneous speech are separate tests. The rapid pairs do not count toward the 21 overlapping pairs.
+
 ## Desk echo replay
 
 Use Node 24 and FFmpeg on PATH. For the recorded cases, use the Python environment and Mini Speech Commands archive described above. For synthetic cases, generate David and Zira WAVs with scripts/synthesize-relay.ps1 on Windows. Run from the repository root in PowerShell.

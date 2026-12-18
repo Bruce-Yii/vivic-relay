@@ -9,7 +9,29 @@ from overlap_metrics import holdout_stats, passes_replay
 
 root=Path(__file__).resolve().parents[1]
 work=root/'work'
-if 'holdout' in globals():
+rapid='--rapid' in sys.argv
+if rapid:
+    if 'holdout' in globals() or '--desk-stream' in sys.argv:
+        raise SystemExit('Run check-overlap-stream.py --rapid separately')
+    data=runpy.run_path(str(Path(__file__).with_name('check-stream-overlap.py')))
+    def trimmed(case):
+        x=case[2]
+        active=np.flatnonzero(abs(x)>.015)
+        return x[active[0]:active[-1]+1]
+    stops=data['cases'][::4]
+    replies=stops+data['cases'][3::4]
+    cases=[]
+    turns=[]
+    for first in stops:
+        for second in replies:
+            x,y=trimmed(first),trimmed(second)
+            start=6400+len(x)+5600  # 350 ms quiet between the two words
+            pair=np.zeros(48000)
+            pair[6400:6400+len(x)]=x
+            pair[start:start+len(y)]=y
+            cases.append(pair)
+            turns.append((start/16,second[1]!='yes only'))
+elif 'holdout' in globals():
     cases=holdout
     assert len(cases) in (12,30,48) and all(len(case)==48000 for case in cases)
     pairs=len(cases)//2
@@ -63,6 +85,19 @@ with subprocess.Popen(['node','scripts/vivic-stream.mjs','--stdin','--timing','-
     assert p.returncode==0
     actions=[line.split() for line in logs.decode().splitlines() if line.startswith('Timing') and line.split()[2] in ('keyword','overlap')]
     indices=[int(a[3])//3000 for a in actions]
+    if rapid:
+        if any(i<0 or i>=len(turns) for i in indices):
+            raise SystemExit('event outside the replay')
+        correct=0
+        for i,(start,expect) in enumerate(turns):
+            events=[int(row[3])-3000*i for j,row in zip(indices,actions) if j==i]
+            first=[t for t in events if 400<=t<start]
+            second=[t for t in events if start<=t]
+            ok=len(events)==1+int(expect) and len(first)==1 and len(second)==int(expect)
+            correct+=int(ok)
+            print(i,'Stop' if expect else 'Yes','second onset',start,'events',events,'ok',ok)
+        print('rapid pairs',correct,'/',len(turns))
+        raise SystemExit(0 if correct==len(turns) else 1)
     if 'holdout' not in globals():
         print(actions)
         assert indices==[0,1,2], 'missed a takeover or interrupted an acknowledgment'

@@ -157,6 +157,7 @@ def detect(stream, on_uncertain=None):
     buf=np.zeros(12800,dtype='float32')
     hit=0
     lock=0
+    last_trigger=None
     clock=0
     onset=None
     complete=None
@@ -171,6 +172,14 @@ def detect(stream, on_uncertain=None):
         if np.mean(buf[-160:]**2)>.0001:
             if onset is None or clock-last_voice>300:
                 onset=clock-10
+                # A fresh voiced turn after 300 ms of quiet can contain
+                # another Stop. Do not let the first word vote a second time.
+                if last_trigger is not None and onset-max(last_voice,last_trigger)>=300:
+                    # Keep the quiet lead-in, including a soft consonant
+                    # straddling the first above-threshold 10 ms frame.
+                    buf[:-(4800+160)]=0
+                    hit=lock=0
+                    last_trigger=None
                 complete=None
                 previous=False
             last_voice=clock
@@ -197,6 +206,7 @@ def detect(stream, on_uncertain=None):
                 hit=0
                 continue
             yield clock
+            last_trigger=clock
             lock=clock+1100
             hit=0
 

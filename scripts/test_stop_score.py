@@ -15,6 +15,35 @@ def replay(votes, samples):
 
 
 class PrefixTest(unittest.TestCase):
+    def test_new_turn_after_silence_rearms_and_discards_previous_audio(self):
+        audio=np.r_[np.full(1600,3200),np.zeros(5600),np.full(1600,6400)]
+        windows=[]
+        def vote(buf):
+            windows.append(buf.copy())
+            return 1.
+        with patch.object(worker,'score',side_effect=vote):
+            hits=list(worker.detect(io.BytesIO(audio.astype('<i2').tobytes())))
+        self.assertEqual(hits,[30,480])
+        self.assertEqual(np.count_nonzero(windows[3][:-160]),0)
+
+    def test_preserve_subthreshold_leading_samples_of_new_word(self):
+        audio=np.r_[np.full(1600,3200),np.zeros(5440),np.full(160,200),np.full(1600,6400)]
+        windows=[]
+        def vote(buf):
+            windows.append(buf.copy())
+            return 1.
+        with patch.object(worker,'score',side_effect=vote):
+            list(worker.detect(io.BytesIO(audio.astype('<i2').tobytes())))
+        self.assertTrue(np.all(windows[3][-320:-160]==200/32768))
+        self.assertFalse(windows[3][:-320].any())
+
+    def test_short_gap_and_continuous_speech_keep_duplicate_lock(self):
+        for gap in (0,1600,4640):
+            audio=np.r_[np.full(1600,3200),np.zeros(gap),np.full(6400,6400)]
+            with patch.object(worker,'score',return_value=1.):
+                hits=list(worker.detect(io.BytesIO(audio.astype('<i2').tobytes())))
+            self.assertEqual(hits,[30])
+
     def test_competitor_needs_one_specific_word_and_excludes_yes_and_stop(self):
         with patch.object(worker,'words') as net:
             for label in range(8):

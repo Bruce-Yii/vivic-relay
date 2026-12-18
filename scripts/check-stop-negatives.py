@@ -143,7 +143,34 @@ def check_late_probe():
     print('Forced English hint false triggers',len(alarms),'of',4*len(cases),alarms)
     return bool(alarms)
 
+def after_stop():
+    """Measure a second word following a brief Stop and 350 ms of quiet."""
+    import runpy
+    data=runpy.run_path(str(Path(__file__).with_name('check-stream-overlap.py')))
+    first=data['cases'][8][2]
+    active=np.flatnonzero(abs(first)>.015)
+    lead=np.r_[np.zeros(6400),first[active[0]:active[-1]+1],np.zeros(5600)]
+    failed=False
+    with data['z'] as archive:
+        for label,count in dict(yes=75,left=79,right=68,up=80,down=76,no=75,go=75,stop=58).items():
+            samples=list(words(archive,label))
+            if len(samples)!=count:raise ValueError('Unexpected speaker count for '+label)
+            errors=[]
+            for i,y in enumerate(samples):
+                pcm=(np.r_[lead,y,np.zeros(9600)]*32767).astype('<i2')
+                events=list(detect(io.BytesIO(pcm.tobytes())))
+                early=sum(400<=t<len(lead)/16 for t in events)
+                late=sum(t>=len(lead)/16 for t in events)
+                if early!=1 or late!=int(label=='stop') or len(events)!=early+late:
+                    errors.append(i)
+            print(label,'correct',count-len(errors),'/',count,'errors',errors,flush=True)
+            failed|=bool(errors)
+    return failed
+
+
 if __name__ == '__main__':
+    if sys.argv[1:]==['--after-stop']:
+        raise SystemExit(int(after_stop()))
     if sys.argv[1:] in (['--early-pairs'],['--late-pairs']):
         raise SystemExit(int(check_pairs('--late-pairs' in sys.argv)))
     if '--prefix' in sys.argv:
