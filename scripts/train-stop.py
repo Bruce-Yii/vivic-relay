@@ -6,7 +6,8 @@ from pathlib import Path
 import sys
 causal="--causal" in sys.argv
 streaming="--streaming" in sys.argv
-guard="--paired-guard" in sys.argv
+residual="--residual" in sys.argv
+guard=residual or "--paired-guard" in sys.argv
 paired=guard or "--paired" in sys.argv
 affirmative=paired or "--affirmative" in sys.argv
 double="--double" in sys.argv
@@ -19,7 +20,7 @@ import torch
 from torch import nn
 from stop_features import features
 
-seed=619 if guard else 617 if paired else 401 if affirmative else 307 if streaming else 71 if mixed else 47
+seed=1771 if residual else 619 if guard else 617 if paired else 401 if affirmative else 307 if streaming else 71 if mixed else 47
 torch.manual_seed(seed)
 torch.set_num_threads(4)
 rng=np.random.default_rng(seed)
@@ -62,18 +63,20 @@ def batch(g,n):
         if affirmative:
             # One onset-aligned window. Separate an isolated Yes (2) from
             # Stop over Yes (1) and unrelated words or phrases (0).
-            start=rng.integers(-480,960)
-            if guard and k==0 and rng.random()<.85:
+            start=rng.integers(-640,480) if residual else rng.integers(-480,960)
+            offset=(0,4240) if residual else (-320,4960)
+            ratio=(.8,1.2) if residual else (.7,1.35)
+            if guard and k==0 and rng.random()<(.90 if residual else .85):
                 # Competing speech without a command is a hard negative.
                 gain=rng.uniform(.28,.82)
                 put(i,2,start,gain)
-                put(i,0,start+rng.integers(-320,4960),gain*rng.uniform(.7,1.35))
+                put(i,0,start+rng.integers(*offset),gain*rng.uniform(*ratio))
             elif paired and k:
                 # Train for two voices at comparable levels. Include quiet
                 # tails, partially observed commands and small onset errors.
                 gain=rng.uniform(.28,.82)
                 put(i,2,start,gain)
-                if k==1:put(i,1,start+rng.integers(-320,4960),gain*rng.uniform(.7,1.35))
+                if k==1:put(i,1,start+rng.integers(*offset),gain*rng.uniform(*ratio))
             elif k==0 and rng.random()<.25:
                 a=neg[rng.integers(len(neg))]
                 t=rng.integers(0,max(1,len(a)-6400))
@@ -84,7 +87,8 @@ def batch(g,n):
             else:
                 put(i,2,start,rng.uniform(.35,1.05))
                 if k==1:put(i,1,start+rng.integers(-400,4800),rng.uniform(.35,1.05))
-            x[i,rng.integers(7680 if paired else 9600,14401):]=0
+            cut=rng.integers(8960,16001) if residual else rng.integers(7680 if paired else 9600,14401)
+            x[i,cut:]=0
             continue
         if streaming:
             # Classify the trailing PCM during an unfinished turn. Include
@@ -152,24 +156,39 @@ def batch(g,n):
         if rng.random()<.55:put(i,rng.choice([0,2],p=[.25,.75]),start-rng.integers(-1300,3600),rng.uniform(.1,1.2))
     if mixed:
         x=x.clip(-1,1)
-        gains=10**rng.uniform(-5,-1.7,(n,1))
+        noise=(-6,-2.2) if residual else (-5,-1.7)
+        gains=10**rng.uniform(*noise,size=(n,1))
         x+=rng.standard_normal(x.shape,dtype=np.float32)*gains
         if not affirmative:y=(y==1).astype('int64')
     else:x+=rng.normal(0,.002,x.shape).astype('float32')
     return torch.from_numpy(features(x)),torch.from_numpy(y)
-net=nn.Sequential(nn.Conv2d(1,12,5,stride=2,padding=2),nn.BatchNorm2d(12),nn.ReLU(),
- nn.Conv2d(12,24,3,padding=1),nn.BatchNorm2d(24),nn.ReLU(),nn.MaxPool2d(2),
- nn.Conv2d(24,32,3,padding=1),nn.BatchNorm2d(32),nn.ReLU(),
- nn.Conv2d(32,48,3,padding=1),nn.BatchNorm2d(48),nn.ReLU(),
- nn.AvgPool2d((13,4),stride=(13,2)),nn.Flatten(),nn.Linear(144,3))
-if mixed:
-    net=nn.Sequential(nn.Conv2d(1,20,5,stride=2,padding=2),nn.BatchNorm2d(20),nn.ReLU(),
-        nn.Conv2d(20,32,3,padding=1),nn.BatchNorm2d(32),nn.ReLU(),nn.MaxPool2d(2),
-        nn.Conv2d(32,48,3,padding=1),nn.BatchNorm2d(48),nn.ReLU(),
-        nn.Conv2d(48,48,3,padding=1),nn.BatchNorm2d(48),nn.ReLU(),
-        nn.Conv2d(48,64,3,padding=1),nn.BatchNorm2d(64),nn.ReLU(),
-        nn.AvgPool2d((13,2)),nn.Flatten(),nn.Dropout(.15),nn.Linear(256,3 if affirmative else 2))
-opt=torch.optim.AdamW(net.parameters(),lr=.003)
+
+if residual:
+    class Residual(nn.Module):
+        def __init__(self,c):
+            super().__init__()
+            self.layers=nn.Sequential(nn.Conv2d(c,c,3,padding=1,bias=False),nn.BatchNorm2d(c),nn.ReLU(),
+                                      nn.Conv2d(c,c,3,padding=1,bias=False),nn.BatchNorm2d(c))
+        def forward(self,x):
+            return torch.relu(x+self.layers(x))
+    def stage(a,b):
+        return nn.Sequential(nn.Conv2d(a,b,3,stride=2,padding=1,bias=False),nn.BatchNorm2d(b),nn.ReLU(),Residual(b))
+    net=nn.Sequential(stage(1,24),stage(24,40),stage(40,64),Residual(64),
+        nn.AvgPool2d((7,2)),nn.Flatten(),nn.Dropout(.12),nn.Linear(128,3))
+else:
+    net=nn.Sequential(nn.Conv2d(1,12,5,stride=2,padding=2),nn.BatchNorm2d(12),nn.ReLU(),
+     nn.Conv2d(12,24,3,padding=1),nn.BatchNorm2d(24),nn.ReLU(),nn.MaxPool2d(2),
+     nn.Conv2d(24,32,3,padding=1),nn.BatchNorm2d(32),nn.ReLU(),
+     nn.Conv2d(32,48,3,padding=1),nn.BatchNorm2d(48),nn.ReLU(),
+     nn.AvgPool2d((13,4),stride=(13,2)),nn.Flatten(),nn.Linear(144,3))
+    if mixed:
+        net=nn.Sequential(nn.Conv2d(1,20,5,stride=2,padding=2),nn.BatchNorm2d(20),nn.ReLU(),
+            nn.Conv2d(20,32,3,padding=1),nn.BatchNorm2d(32),nn.ReLU(),nn.MaxPool2d(2),
+            nn.Conv2d(32,48,3,padding=1),nn.BatchNorm2d(48),nn.ReLU(),
+            nn.Conv2d(48,48,3,padding=1),nn.BatchNorm2d(48),nn.ReLU(),
+            nn.Conv2d(48,64,3,padding=1),nn.BatchNorm2d(64),nn.ReLU(),
+            nn.AvgPool2d((13,2)),nn.Flatten(),nn.Dropout(.15),nn.Linear(256,3 if affirmative else 2))
+opt=torch.optim.AdamW(net.parameters(),lr=.002 if residual else .003)
 val,targets=batch(groups[1],600)
 last=1400 if mixed else 600
 for step in range(last+1):
@@ -188,7 +207,7 @@ for step in range(last+1):
             print(step, (p[targets==1]>.85).float().mean().item(),(p[targets!=1]>.85).float().mean().item(),flush=True)
         if affirmative:
             if step==last:
-                filename='paired-guard.onnx' if guard else 'paired.onnx' if paired else 'affirmative.onnx'
+                filename='early-residual.onnx' if residual else 'paired-guard.onnx' if guard else 'paired.onnx' if paired else 'affirmative.onnx'
                 torch.onnx.export(net,x[:1],str(root/'work'/filename),
                                   opset_version=17,dynamo=False,input_names=['features'])
         elif streaming and step==last:

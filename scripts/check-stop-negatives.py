@@ -67,9 +67,7 @@ def check(label, samples, expected):
         raise ValueError(f'{label}: expected {expected} clips, got {len(results)}')
     return sum(results)
 
-def check_late_probe():
-    """Force a positive English hint and vary the alignment of the input."""
-    from overlap_stop import possible_mixture, late_mixture
+def controls():
     with zipfile.ZipFile(root/'work/mini_speech_commands.zip') as archive:
         cases=[(f'{label}+yes/{i}',x) for label,i,x in competing(archive)]
         for label in ('yes','left','no','up','right','down','go'):
@@ -79,6 +77,27 @@ def check_late_probe():
                  for i,x in enumerate([*fixtures(),*summaries()]))
     if len(cases)!=620:
         raise ValueError('Expected 620 trials including 14 synthesized phrases and 6 replies')
+    return cases
+
+def check_prefix():
+    """Isolate the prefix vote, including onset resets, on four frame offsets."""
+    from unittest.mock import patch
+    cases=controls()
+    alarms=[]
+    # Disable the independent rolling classifier to attribute any errors
+    # specifically to prefix voting. The default and --competing run both.
+    with patch('stop_score.score', lambda _: 0):
+        for shift in (0,40,80,120):
+            for label,x in cases:
+                if triggers(np.pad(x,(shift,0))):
+                    alarms.append((label,shift))
+    print('Prefix false triggers',len(alarms),'of',4*len(cases),alarms)
+    return bool(alarms)
+
+def check_late_probe():
+    """Force a positive English hint and vary the alignment of the input."""
+    from overlap_stop import possible_mixture, late_mixture
+    cases=controls()
     alarms=[]
     for shift in (0,80,160,240):
         for label,x in cases:
@@ -92,6 +111,8 @@ def check_late_probe():
     return bool(alarms)
 
 if __name__ == '__main__':
+    if '--prefix' in sys.argv:
+        raise SystemExit(int(check_prefix()))
     if '--late-probe' in sys.argv:
         raise SystemExit(int(check_late_probe()))
     if '--competing' in sys.argv:

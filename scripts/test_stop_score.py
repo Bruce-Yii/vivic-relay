@@ -18,7 +18,7 @@ class PrefixTest(unittest.TestCase):
     def test_bundled_models_run_on_cpu(self):
         samples=np.zeros(12800,dtype='float32')
         x=worker.features(samples[None])
-        for name in ('model','context','causal','mixed','streaming','guard','paired','double','affirmative'):
+        for name in ('model','context','causal','mixed','streaming','guard','paired','double','affirmative','residual'):
             with self.subTest(name=name):
                 model=getattr(worker,name,None) or getattr(review,name)
                 self.assertTrue(0 <= worker.probability(model,x) <= 1)
@@ -44,6 +44,17 @@ class PrefixTest(unittest.TestCase):
                     review,'logits',return_value=np.ones(4)):
                 self.assertEqual(review.overlap_stop('Yes.',audio),accepted)
 
+    def test_alternating_paths_cannot_confirm_one_another(self):
+        audio=np.full(16000,2400)
+        self.assertEqual(replay([2,4,2,4,2],audio)[0],[])
+        self.assertEqual(replay([2,6,0,0,0],audio)[0],[560])
+
+    def test_prefix_votes_require_independent_support(self):
+        for scores,expected in [([.3,.4],0),([.5,.8,.99],2),([.6,.95,.85,.96],4),
+                                ([.6,.95,.85,.80],0),([.99,.99,.99,.99],7)]:
+            with patch.object(worker,'probability',side_effect=scores):
+                self.assertEqual(worker.mixed_prefix(np.zeros(12800),640),expected)
+
     def test_silence_never_probed(self):
         self.assertEqual(replay([],np.zeros(32000)), ([],[]))
 
@@ -64,7 +75,7 @@ class PrefixTest(unittest.TestCase):
     def test_old_audio_excluded_and_future_zero(self):
         rolling=np.arange(12800,dtype='float32')
         with patch.object(worker,'features',return_value=None) as transform, patch.object(
-                worker,'probability',side_effect=[.99,.3]):
+                worker,'probability',side_effect=[.99,.3,.1]):
             self.assertFalse(worker.mixed_prefix(rolling,480))
             x=transform.call_args.args[0][0]
             np.testing.assert_array_equal(x[:7680],rolling[-7680:])

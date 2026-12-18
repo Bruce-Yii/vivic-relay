@@ -12,6 +12,9 @@ mixed=ort.InferenceSession(str(Path(__file__).with_name('stop-mixed.onnx')),opt,
 streaming=ort.InferenceSession(str(Path(__file__).with_name('stop-streaming.onnx')),opt,providers=['CPUExecutionProvider'])
 guard=ort.InferenceSession(str(Path(__file__).with_name('paired-guard.onnx')),opt,providers=['CPUExecutionProvider'])
 paired=ort.InferenceSession(str(Path(__file__).with_name('paired.onnx')),opt,providers=['CPUExecutionProvider'])
+residual=ort.InferenceSession(str(Path(__file__).with_name('early-residual.onnx')),opt,providers=['CPUExecutionProvider'])
+affirmative=ort.InferenceSession(str(Path(__file__).with_name('affirmative.onnx')),opt,providers=['CPUExecutionProvider'])
+
 def probability(model,x):
     logits=model.run(None,{model.get_inputs()[0].name:x})[0][0]
     p=np.exp(logits-logits.max())
@@ -42,12 +45,19 @@ def score(samples):
     return ordinary
 
 def mixed_prefix(buf,age):
-    # Compare the same onset-aligned prefix with two separately trained
-    # models. Future samples are always zero, including during replay.
+    # Keep corroboration paths separate so a changing majority cannot count
+    # as two consecutive confirmations. Only samples already heard are used.
     window=np.zeros(12800,dtype='float32')
     window[:age*16]=buf[-age*16:]
     x=features(window[None])
-    return probability(guard,x)>.90 and probability(paired,x)>.90
+    g=probability(guard,x)
+    p=probability(paired,x)
+    votes=int(g>.90 and p>.90)
+    if max(g,p)<=.50:return votes
+    r=probability(residual,x)
+    if r>.98:votes|=2
+    if r>.80 and g>.50 and p>.90 and probability(affirmative,x)>.90:votes|=4
+    return votes
 
 def detect(stream):
     buf=np.zeros(12800,dtype='float32')
@@ -76,7 +86,7 @@ def detect(stream):
         confirmed=False
         if age in (480,560,640,720,800):
             current=mixed_prefix(buf,age)
-            confirmed=previous and current
+            confirmed=bool(previous & current)
             previous=current
         conf=score(buf)
         hit=((hit<<1)|int(conf>.90)) & 1023
