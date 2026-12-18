@@ -102,7 +102,7 @@ def check_competing_stream(*, late_only=False):
             if speaker not in bank[label]:
                 bank[label][speaker]=word(load(source.extractfile(member).read())[0])
     partners=list(bank.pop('yes').items())
-    count=0
+    count=attenuated=0
     alarms=[]
     separated=0
     separated_alarms=[]
@@ -116,7 +116,12 @@ def check_competing_stream(*, late_only=False):
             start=6400-count%6*800
             audio[start:start+len(y)]+=y
             audio[6400:6400+len(x)]+=x
-            pcm=(audio.clip(-1,1)*32767).astype('<i2').tobytes()
+            # Use the same shared headroom as the positive mixtures.
+            # Hard clipping creates harmonics unrelated to either word.
+            if np.max(abs(audio))>1:
+                attenuated+=1
+                audio,_=fit_peak(audio,y)
+            pcm=(audio*32767).astype('<i2').tobytes()
             hits=replay(pcm)
             if hits:
                 alarms.append((label,count,hits))
@@ -127,6 +132,7 @@ def check_competing_stream(*, late_only=False):
             count+=1
     if count!=958:
         raise ValueError(f'Expected 958 mixtures, got {count}')
+    print('Shared gain applied to',attenuated,'of',count,'mixtures')
     print('Late only' if late_only else 'All keyword paths','false stops',len(alarms),'of',count,alarms)
     print('Both speakers outside Mini Speech Commands',len(separated_alarms),'of',separated,separated_alarms)
     return bool(alarms)

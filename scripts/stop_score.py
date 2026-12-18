@@ -120,9 +120,18 @@ def reject_competitor(buf,age,complete):
     else:
         return False
     x=features(window[None])
-    rival=competing_word(x)
-    if rival is None or probability(residual,x)>.98:
-        return False
+    # A sustained alternative has stronger evidence than a single vote.
+    # Check only aligned prefixes and keep an independently supported Stop.
+    rival=competing_word(x,2/3 if 560<=age<=800 else .80)
+    if rival is None:return False
+    strong=probability(residual,x)>.98
+    if 560<=age<=800:
+        if strong and probability(streaming,x)>.50:return False
+        if not strong and competing_word(x)==rival:return True
+        prior=window.copy()
+        prior[(age-80)*16:]=0
+        return competing_word(features(prior[None]),2/3)==rival
+    if strong:return False
     # Once the first window has slid, require that same word to be
     # the majority prediction on fresh audio too.
     return age<=800 or competing_word(features(buf[None]),.50)==rival

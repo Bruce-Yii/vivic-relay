@@ -25,7 +25,7 @@ class PrefixTest(unittest.TestCase):
             net.run.return_value=[np.array([[0.,0.,8.,8.,0.,0.,0.,0.]])]
             self.assertIsNone(worker.competing_word(None))
 
-    def test_rival_cannot_veto_strong_residual_or_a_changed_word(self):
+    def test_rival_cannot_veto_corroborated_stop_or_a_changed_word(self):
         buf=np.linspace(-.2,.2,12800,dtype='float32')
         prior=buf[::-1].copy()
         for age,word,residual,expected in [
@@ -37,6 +37,20 @@ class PrefixTest(unittest.TestCase):
                     worker,'probability',return_value=residual):
                 self.assertEqual(worker.reject_competitor(buf,age,prior),expected)
         self.assertFalse(worker.reject_competitor(buf,810,None))
+
+    def test_repeated_alternative_needs_matching_prefixes_and_weak_stop_support(self):
+        buf=np.linspace(-.2,.2,12800,dtype='float32')
+        for residual,streaming,prior,expected in [
+                (.99,.3,4,True),(.99,.3,7,False),(.99,.9,4,False),
+                (.91,.9,4,True),(.91,.9,None,False)]:
+            def word(x,threshold=.80):
+                if threshold==.80:return None
+                return 4 if x[0,500*16] else prior
+            with self.subTest(residual=residual,streaming=streaming,prior=prior),patch.object(
+                    worker,'competing_word',side_effect=word),patch.object(
+                    worker,'features',side_effect=lambda x:x),patch.object(
+                    worker,'probability',side_effect=lambda m,x:residual if m is worker.residual else streaming):
+                self.assertEqual(worker.reject_competitor(buf,560,None),expected)
 
     def test_veto_does_not_lock_out_the_next_confirmation(self):
         with patch.object(worker,'reject_competitor',side_effect=[True,False]):
