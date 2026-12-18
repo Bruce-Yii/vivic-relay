@@ -45,6 +45,21 @@ def score(samples):
     return ordinary
 
 EARLY_CONSENSUS = 8
+LATE_CONSENSUS = 16
+
+
+def late_prefix_matches(window):
+    """Require a sustained word ending and overlap at the same onset."""
+    prefix=window.copy()
+    prefix[720*16:]=0
+    if probability(mixed,features(prefix[None]))<=.50:
+        return False
+    prefix[480*16:]=0
+    x=features(prefix[None])
+    # Only recover a word emerging after the competing voice. Sustained
+    # support from the start belongs to the adjacent-prefix paths.
+    return (probability(paired,x)>.70 and probability(residual,x)>.95
+            and probability(mixed,x)<=.50)
 
 
 def earlier_prefix_matches(window):
@@ -67,6 +82,9 @@ def mixed_prefix(buf,age):
     votes=int(g>.90 and p>.90)
     if max(g,p)<=.50:return votes
     r=probability(residual,x)
+    if (age==800 and r>.95 and g>.70 and probability(mixed,x)>.50
+            and late_prefix_matches(window)):
+        votes|=LATE_CONSENSUS
     if r>.98:
         votes|=2
         if (age==480 and p>.80 and probability(affirmative,x)>.90
@@ -124,7 +142,9 @@ def detect(stream, on_uncertain=None):
         confirmed=False
         if age in (480,560,640,720,800):
             current=mixed_prefix(buf,age)
-            confirmed=bool(previous & current) or (age==480 and bool(current & EARLY_CONSENSUS))
+            confirmed=(bool(previous & current & 7)
+                       or (age==480 and bool(current & EARLY_CONSENSUS))
+                       or (age==800 and bool(current & LATE_CONSENSUS)))
             previous=current
         if on_uncertain and age==560 and not confirmed and uncertain_overlap(buf):
             on_uncertain(onset,clock)

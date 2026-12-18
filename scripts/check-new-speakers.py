@@ -62,10 +62,79 @@ def equal_rms_pair(x, y):
     return a * gain, b * gain
 
 
-def cases(*, negatives=False, equal_rms=False, audit=False, remaining_yes=False, retakes=False):
+def verify_archive():
     with ARCHIVE.open('rb') as source:
         if hashlib.file_digest(source, 'sha256').hexdigest() != SHA:
             raise ValueError('Unexpected Speech Commands test archive')
+
+
+def word(samples):
+    x = samples.astype(float)
+    x *= .6/np.max(abs(x))
+    return x[np.flatnonzero(abs(x)>.03)[0]:]
+
+
+def check_competing_stream(*, late_only=False):
+    """Stress test only. These speakers can overlap training and development."""
+    import stop_score
+    from unittest.mock import patch
+    original=stop_score.mixed_prefix
+
+    def isolated(buf,age):
+        return original(buf,age) & stop_score.LATE_CONSENSUS if age==800 else 0
+
+    def replay(pcm):
+        if not late_only:
+            return list(stop_score.detect(io.BytesIO(pcm)))
+        with patch.object(stop_score,'score',lambda _:0),patch.object(stop_score,'mixed_prefix',isolated):
+            return list(stop_score.detect(io.BytesIO(pcm)))
+
+    verify_archive()
+    bank={label:{} for label in ('yes',*COMPETING)}
+    with tarfile.open(ARCHIVE,'r|gz') as source:
+        for member in source:
+            label=Path(member.name).parent.name
+            if not member.isfile() or label not in bank or not member.name.endswith('.wav'):
+                continue
+            speaker=identify(member.name)
+            if speaker not in bank[label]:
+                bank[label][speaker]=word(load(source.extractfile(member).read())[0])
+    partners=list(bank.pop('yes').items())
+    count=0
+    alarms=[]
+    for label,words in bank.items():
+        for speaker,x in words.items():
+            j=(count+11)%len(partners)
+            if speaker==partners[j][0]:
+                j=(j+1)%len(partners)
+            y=partners[j][1]
+            audio=np.zeros(32000)
+            start=6400-count%6*800
+            audio[start:start+len(y)]+=y
+            audio[6400:6400+len(x)]+=x
+            pcm=(audio.clip(-1,1)*32767).astype('<i2').tobytes()
+            hits=replay(pcm)
+            if hits:
+                alarms.append((label,count,hits))
+            count+=1
+    if count!=958:
+        raise ValueError(f'Expected 958 mixtures, got {count}')
+    print('Late only' if late_only else 'All keyword paths','false stops',len(alarms),'of',count,alarms)
+    return bool(alarms)
+
+
+def fit_peak(mixture,control):
+    """Preserve the level ratio and apply the same gain to the Yes control."""
+    peak=np.max(abs(mixture))
+    if peak<=1:
+        return mixture,control
+    gain=.98/peak
+    return mixture*gain,control*gain
+
+
+def cases(*, negatives=False, equal_rms=False, audit=False, remaining_yes=False, retakes=False,
+          legacy_clipping=False):
+    verify_archive()
     seen, fingerprints = set(), set()
     with zipfile.ZipFile(WORK/'mini_speech_commands.zip') as mini:
         for name in mini.namelist():
@@ -93,11 +162,6 @@ def cases(*, negatives=False, equal_rms=False, audit=False, remaining_yes=False,
             items = candidates[label]
             if speaker not in items or member.name < items[speaker][0]:
                 items[speaker] = (member.name, x)
-
-    def word(samples):
-        x = samples.astype(float)
-        x *= .6/np.max(abs(x))
-        return x[np.flatnonzero(abs(x)>.03)[0]:]
 
     alternatives = []
     def take(label, other, count=PAIRS):
@@ -135,8 +199,14 @@ def cases(*, negatives=False, equal_rms=False, audit=False, remaining_yes=False,
         a = np.zeros(48000)
         t = 6400 - (i%5+1)*800
         a[t:t+len(y)] = y
-        controls.append(a.copy())
+        control=a.copy()
         a[6400:6400+len(x)] += x
+        if audit and np.any(abs(a)>1):
+            print('Pair',i,'over-range samples',np.count_nonzero(abs(a)>1),
+                  'legacy clipping' if legacy_clipping else 'shared gain applied',flush=True)
+        if not legacy_clipping:
+            a,control=fit_peak(a,control)
+        controls.append(control)
         mixed.append(a)
     return mixed + controls
 
@@ -258,6 +328,8 @@ def check_resume_guard():
 
 
 if __name__ == '__main__':
+    if sys.argv[1:] in (['--competing-stream'],['--competing-late']):
+        raise SystemExit(int(check_competing_stream(late_only='--competing-late' in sys.argv)))
     if sys.argv[1:]==['--retakes']:
         raise SystemExit(int(check_retakes()))
     if sys.argv[1:]==['--guard-resume']:
@@ -272,10 +344,13 @@ if __name__ == '__main__':
     if flags == {'--audit'}:
         cases(audit=True)
         raise SystemExit(0)
-    if flags - {'--equal-rms', '--trace', '--strict', '--desk-stream'}:
-        raise SystemExit('Expected --equal-rms, --trace, --strict or --desk-stream')
+    if flags - {'--equal-rms', '--trace', '--strict', '--desk-stream','--legacy-clipping'}:
+        raise SystemExit('Expected --equal-rms, --trace, --strict, --legacy-clipping or --desk-stream')
     rms = '--equal-rms' in flags
+    legacy = '--legacy-clipping' in flags
+    if rms and legacy:
+        raise SystemExit('Legacy clipping applies only to equal peaks')
     if rms:
         print('Equal one-second RMS, shared gain, no peak clipping', flush=True)
     runpy.run_path(str(Path(__file__).with_name('check-overlap-stream.py')),
-                   init_globals={'holdout': cases(equal_rms=rms, audit=True)})
+                   init_globals={'holdout': cases(equal_rms=rms, audit=True,legacy_clipping=legacy)})

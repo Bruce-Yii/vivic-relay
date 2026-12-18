@@ -158,6 +158,19 @@ class MatchedLevelTest(unittest.TestCase):
         self.assertIn('{1: 1.0}', capture.getvalue())
         self.assertIn('{}', capture.getvalue())
 
+    def test_peak_mix_preserves_both_voices_and_control_without_clipping(self):
+        import runpy
+        import numpy as np
+        fit=runpy.run_path(str(SOURCE.with_name('check-new-speakers.py')))['fit_peak']
+        yes=np.array([.6,-.6,0.])
+        stop=np.array([.6,.4,-.5])
+        mix,control=fit(yes+stop,yes)
+        self.assertAlmostEqual(abs(mix).max(),.98)
+        np.testing.assert_allclose(control,yes*(.98/1.2))
+        np.testing.assert_allclose(mix-control,stop*(.98/1.2))
+        self.assertIs(fit(stop,yes)[0],stop)
+        self.assertIs(fit(stop,yes)[1],yes)
+
     def test_equal_rms_for_different_word_lengths_without_clipping(self):
         import runpy
         import numpy as np

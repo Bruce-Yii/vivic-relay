@@ -99,6 +99,37 @@ class PrefixTest(unittest.TestCase):
             with self.subTest(i=i),patch.object(worker,'probability',side_effect=partial):
                 self.assertFalse(worker.mixed_prefix(x,480)&worker.EARLY_CONSENSUS)
 
+    def test_late_consensus_needs_a_new_word_at_the_same_onset(self):
+        audio=np.linspace(.1,.4,12800,dtype='float32')
+        original=audio.copy()
+        # guard, paired, residual, mixed, mixed720, paired480, residual480, mixed480
+        votes=[.8,.3,.97,.7,.6,.8,.96,.2]
+        for missing in (None,0,2,3,4,5,6,7):
+            scores=votes.copy()
+            if missing is not None:
+                scores[missing]=.8 if missing==7 else .5
+            crops=[]
+            def record(x):
+                crops.append(x[0].copy())
+            with self.subTest(missing=missing),patch.object(worker,'features',side_effect=record),patch.object(
+                    worker,'probability',side_effect=scores):
+                result=worker.mixed_prefix(audio,800)
+                self.assertEqual(bool(result & worker.LATE_CONSENSUS),missing is None)
+                if missing is None:
+                    self.assertEqual(len(crops),3)
+                    for crop,ms in zip(crops,(800,720,480)):
+                        np.testing.assert_array_equal(crop[:ms*16],original[:ms*16])
+                        self.assertFalse(crop[ms*16:].any())
+        np.testing.assert_array_equal(audio,original)
+
+    def test_late_quorum_cannot_vote_early_or_across_an_onset_reset(self):
+        late=worker.LATE_CONSENSUS
+        audio=np.full(16000,2400)
+        self.assertEqual(replay([0,0,0,0,late],audio)[0],[800])
+        self.assertEqual(replay([0,0,late,late,0],audio)[0],[])
+        split=np.concatenate([audio[:7680],np.zeros(6400),audio[:7680]])
+        self.assertEqual(replay([late]*8,split)[0],[])
+
     def test_early_quorum_only_applies_at_480_ms(self):
         fast=worker.EARLY_CONSENSUS
         self.assertEqual(replay([fast],np.full(16000,2400))[0],[480])
