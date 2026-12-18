@@ -20,3 +20,5 @@ button,select,textarea{font:inherit;font-size:14px;border-radius:6px;padding:8px
 #lookup{margin-top:12px;gap:8px;font-size:14px}
 #directKey{min-width:90px;width:110px;flex:1;border:1px solid #8590a2;border-radius:5px;padding:8px;font:inherit}
 #lookupHelp:not(:empty){margin-top:8px;color:#44546f;font-size:14px}
+
+#importer label{display:block;margin-top:12px}#excerpt{font:13px/1.45 monospace;color:#172b4d}

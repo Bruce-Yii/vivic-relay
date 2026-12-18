@@ -134,6 +134,52 @@ export function bindTurn(draft,room){
   };
 }
 
+export function bindTranscript($,importEvents,available,onDraft){
+  let version=0;
+  const excerpt=$('excerpt'),file=$('events'),error=$('fileError');
+  const pending=()=>!!excerpt.value.trim();
+  const clear=()=>{
+    version++;
+    excerpt.value=file.value=error.textContent='';
+    $('importer').open=false;
+  };
+  function update(){
+    const blocked=!available();
+    file.disabled=blocked || pending();
+    excerpt.disabled=blocked;
+    $('loadExcerpt').disabled=blocked || !pending();
+  }
+  function load(text){
+    if(!available())return;
+    importEvents(text);
+    clear();
+    update();
+    onDraft();
+  }
+  excerpt.oninput=()=>{
+    version++;
+    error.textContent='';
+    update();
+    onDraft();
+  };
+  $('loadExcerpt').onclick=()=>{
+    if(!pending())return;
+    version++;
+    try{load(excerpt.value);}catch(e){error.textContent=e.message;}
+  };
+  file.onchange=async()=>{
+    const selected=file.files[0],request=++version;
+    if(!selected || pending() || !available())return;
+    file.value=error.textContent='';
+    try{
+      if(selected.size>48000)throw Error('Choose a shorter excerpt, up to 12,000 characters.');
+      const text=await selected.text();
+      if(request===version)load(text);
+    }catch(e){if(request===version)error.textContent=e.message;}
+  };
+  return {pending,clear,update};
+}
+
 export async function mount({invoke, context, createIssue}) {
   const $ = id => document.getElementById(id);
 
@@ -143,7 +189,10 @@ export async function mount({invoke, context, createIssue}) {
     el.onclick=handler;
     return el;
   }
-  let audio='off', state, key, paired=false, isDemo=false, fileVersion=0;
+  let audio='off', state, key, paired=false, isDemo=false;
+  const transcript=bindTranscript($,text=>room.importEvents(text),
+    ()=>!!key && !state.posting && !state.turns.length && ['off','pack'].includes(audio),
+    ()=>render(state));
   if(speechBlocked(document)){
     for(const id of ['listen','lang','status'])$(id).hidden=true;
     $('privacy').textContent='This page blocks on-device listening. Connect Vivic Live, import a meeting or type below. No audio is sent to a cloud service.';
@@ -169,7 +218,7 @@ export async function mount({invoke, context, createIssue}) {
     $('reset').hidden=!key;
     $('reset').textContent=step?'Exit example':'Clear session';
     $('trial').hidden=!key || (!step && (s.turns.length>0 || !!s.handoff || !!s.retirement || s.reading ||
-      s.posting || paired || !!$('draft').value.trim() || !['off','pack'].includes(audio)));
+      s.posting || paired || transcript.pending() || !!$('draft').value.trim() || !['off','pack'].includes(audio)));
     $('trialTitle').textContent=['Try a release decision','1 of 2 · Initial plan','2 of 2 · Revised plan'][step];
     $('trialText').textContent=[
       'Check two sample turns against '+(isDemo?'simulated data':'this Jira issue')+'. No microphone or comments.',
@@ -193,7 +242,8 @@ export async function mount({invoke, context, createIssue}) {
     $('issues').disabled=$('directKey').disabled=$('openKey').disabled=s.posting;
     $('add').disabled=$('draft').disabled=s.posting && !s.accepting;
     $('importer').hidden=!!s.turns.length || !key;
-    $('events').disabled=active || s.posting;
+    if(s.turns.length)transcript.clear();
+    transcript.update();
     $('count').textContent=s.turns.length+(s.turns.length===1?' turn':' turns');
     $('phase').textContent=s.withdrawing?'Withdrawing':s.accepting?'Accepting':s.reading?'Checking handoff':s.posting?'Posting':s.checking?'Checking Jira':s.checked?'Review':s.selected?'Check required':'Waiting';
     $('notice').textContent=s.error||s.notice;
@@ -267,9 +317,9 @@ export async function mount({invoke, context, createIssue}) {
             else if(h.canAccept){
               const actions=node(review,'div','','row');
               button(actions,isDemo?'Simulate acceptance as Sam':'I accept this handoff',()=>{
-                if(!['checking','listening'].includes(audio) && !$('draft').value.trim())room.checkHandoff(h);
-              },active || s.refreshing || !!$('draft').value.trim(),'primary');
-              if(active || $('draft').value.trim())node(review,'p','Finish listening and clear any unfinished text before accepting.');
+                if(!['checking','listening'].includes(audio) && !transcript.pending() && !$('draft').value.trim())room.checkHandoff(h);
+              },active || s.refreshing || transcript.pending() || !!$('draft').value.trim(),'primary');
+              if(active || transcript.pending() || $('draft').value.trim())node(review,'p','Finish listening and clear any unfinished text before accepting.');
             }else node(review,'p',h.reason);
           }
           if(h.canWithdraw){
@@ -373,27 +423,15 @@ export async function mount({invoke, context, createIssue}) {
   $('refresh').onclick=refresh;
   function clearRoom(){
     link.disconnect();
-    fileVersion++;
+    transcript.clear();
+    $('draft').value='';
     voice.stop();room.reset();
-    $('draft').value='';$('events').value='';$('fileError').textContent='';
-    $('importer').open=false;
   }
-  $('events').onchange=async()=>{
-    const file=$('events').files[0],version=++fileVersion;
-    if(!file)return;
-    $('events').value='';
-    $('fileError').textContent='';
-    try{
-      if(file.size>48000)throw Error('Choose a shorter excerpt, up to 12,000 characters.');
-      const text=await file.text();
-      if(version===fileVersion && ['off','pack'].includes(audio))room.importEvents(text);
-    }catch(e){if(version===fileVersion)$('fileError').textContent=e.message;}
-  };
   $('reset').onclick=()=>{clearRoom();refresh();};
   $('trialAction').onclick=()=>{
     if(!key || $('trial').hidden)return;
     if(state.example===2){clearRoom();refresh();$('draft').focus();return;}
-    fileVersion++;
+    transcript.clear();
     room.tryRelease();
     if(state.example===2 && innerWidth<741)$('right').scrollIntoView({block:'start'});
   };

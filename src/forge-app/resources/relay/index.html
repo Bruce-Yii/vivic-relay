@@ -36,8 +36,11 @@
 <p class="muted">Shares a fixed answer category with the paired desk. Names, issue keys and text stay in Jira. End the desk session to stop local playback.</p>
 <p class="muted" id="linkStatus" role="status"></p><p class="muted" id="playback" role="status"></p></details>
 <details id="importer"><summary>Import a VIVIC meeting</summary>
-<p class="muted">Choose a JSONL excerpt from one session. Up to 12,000 characters. The file stays on this device.</p>
+<p class="muted">Choose a file or paste JSONL from one session (up to 12,000 characters). Import stays local. Only a turn you select for review goes to Jira.</p>
 <input type="file" aria-label="VIVIC transcript" id="events" accept=".jsonl,.ndjson,.txt">
+<label for="excerpt">Or paste JSONL</label>
+<textarea id="excerpt" spellcheck="false" autocomplete="off" rows="3" placeholder="One VIVIC event per line" aria-describedby="fileError"></textarea>
+<button type="button" id="loadExcerpt">Import pasted turns</button>
 <p role="status" id="fileError"></p></details>
 <div class="row controls">
 <select aria-label="Recognition language" id="lang"><option value="en-US">English</option><option value="zh-CN">中文</option></select>

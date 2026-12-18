@@ -40,3 +40,62 @@ test('the install guide, walkthrough and both READMEs identify the same producti
   });
   for(const [i,version] of versions.entries())assert.equal(version,versions[0],docs[i]);
 });
+
+test('the walkthrough and offline start page name the same five-turn sample',()=>{
+  const root=new URL('../',import.meta.url);
+  const kit=existsSync(new URL('public-kit/demo/release-decision.jsonl',root))?'public-kit/':'';
+  const guide=readFileSync(new URL('src/forge-app/RELAY-TEST.md',root),'utf8');
+  const start=readFileSync(new URL(kit+'demo/START-HERE.html',root),'utf8');
+  const sample=readFileSync(new URL(kit+'demo/release-decision.jsonl',root),'utf8');
+  assert.equal(sample.trim().split(/\r?\n/).length,5);
+  for(const doc of [guide,start]){
+    assert.match(doc,/release-decision\.jsonl/);
+    assert.match(doc,/Import pasted turns/);
+    assert.doesNotMatch(doc,/David-hey\.jsonl/);
+  }
+});
+
+test('pasted turns override an earlier file read and require explicit review',async()=>{
+  const {bindTranscript}=await import('../src/forge-app/src/live/app.js');
+  const elements={},$=id=>elements[id]??={value:''};
+  const source=existsSync(new URL('../demo/release-decision.jsonl',import.meta.url))?'../demo/':'../public-kit/demo/';
+  const sample=readFileSync(new URL(source+'release-decision.jsonl',import.meta.url),'utf8');
+  let state,available=true;
+  const calls=[];
+  const room=makeRoom(name=>calls.push(name),s=>state=s,()=>{});
+  const input=bindTranscript($,room.importEvents,()=>available,()=>{});
+  const delayed=Promise.withResolvers();
+  $('events').files=[{text:()=>delayed.promise,size:300}];
+  const loading=$('events').onchange();
+  $('excerpt').value=sample;
+  $('excerpt').oninput();
+  assert.equal($('events').disabled,true);
+  $('loadExcerpt').onclick();
+  delayed.resolve('broken file');
+  await loading;
+  assert.equal(state.turns.length,5);
+  assert.deepEqual(state.turns.filter(t=>t.invalidates&&!t.replacedBy).map(t=>t.index),[2]);
+  assert.equal($('fileError').textContent,'');
+  assert.equal(input.pending(),false);
+  assert.deepEqual(calls,[]);
+  room.reset();
+  $('excerpt').value='{'.repeat(12001);
+  $('excerpt').oninput();
+  $('loadExcerpt').onclick();
+  assert.match($('fileError').textContent,/12,000/);
+  assert.equal($('excerpt').value.length,12001);
+  input.clear();
+  const next=Promise.withResolvers();
+  $('events').files=[{text:()=>next.promise,size:300}];
+  const reading=$('events').onchange();
+  input.clear();
+  next.resolve(sample);
+  await reading;
+  assert.equal(state.turns.length,0);
+  available=false;
+  $('excerpt').value=sample;
+  $('excerpt').oninput();
+  $('loadExcerpt').onclick();
+  assert.equal(state.turns.length,0);
+  assert.equal($('loadExcerpt').disabled,true);
+});

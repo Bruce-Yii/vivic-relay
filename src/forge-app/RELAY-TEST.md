@@ -2,7 +2,7 @@
 
 ## Try a release decision without a microphone
 
-The installation page is titled **Context Card for Jira**. Choose **Get app**. Production 2.32.0 includes **VIVIC Relay** and **Try read-only example**. No audio setup, external API key or test comment is required.
+The installation page is titled **Context Card for Jira**. Choose **Get app**. Production 2.33.0 includes **VIVIC Relay** and **Try read-only example**. No audio setup, external API key or test comment is required.
 
 1. In a Jira project open **VIVIC Relay** and choose a work item or enter its key and press **Open**. For a new project, see [Starting with an empty project](INSTALL.md#starting-with-an-empty-project). Alternatively open **VIVIC Relay meeting** under **More actions** on an issue. On narrow screens, look under **More** in the project navigation. Check the issue key before continuing. The first row of the list is a disabled prompt. Choosing another work item clears the current meeting.
 2. Select **Try read-only example**. The two example statements are scripted. Jira supplies the visible issue status, assignment and blockers. The first proposal covers Android and iOS at 25%.
@@ -55,11 +55,11 @@ Use a disposable issue on the Jira site where the app was installed.
 
 After installation on a fresh site, open an issue from its project and check the meeting title and issue key. Verify the listed assignee and visible blockers against Jira, then repeat from the project page. Record the installed version, site, issue key and both outcomes. If the meeting action is missing, check the installed version and site permissions.
 
-If Jira blocks local recognition, the meeting displays an explanation in place of **Start listening**. Import **David-hey.jsonl** from the review kit. Expect seven turns and one selectable proposal. Check turn 2. Only Android at 5% should appear in the preview. Add “Wait, cancel the rollout.” Verify that the preview disappears. No comment is needed.
+If Jira blocks local recognition, the meeting displays an explanation in place of **Start listening**. In an empty meeting, expand **Import a VIVIC meeting**. Select **release-decision.jsonl** from the extracted review ZIP. If the file picker is unavailable, open [the sample as text](https://raw.githubusercontent.com/Bruce-Yii/vivic-relay/main/demo/release-decision.jsonl), copy all five lines into **Or paste JSONL**, then choose **Import pasted turns**. Expect five turns and one selectable proposal. Check turn 2. The preview should show Android at 5%, iOS on hold and a pause at 1% errors. Add “Wait, cancel the rollout.” Verify that the preview disappears. No comment is needed.
 
 ## Live meeting window
 
-From the project navigation open **VIVIC Relay** and select a recent open work item. Changing the issue clears the session. Alternatively, open **VIVIC Relay meeting** under **More actions** on an issue. Issue actions always use the issue you opened. The project view shows up to 50 open issues.
+From the project navigation open **VIVIC Relay** and select a recent open work item. Changing the issue clears the session and any pasted excerpt. Alternatively, open **VIVIC Relay meeting** under **More actions** on an issue. Issue actions always use the issue you opened. The project view shows up to 50 open issues.
 
 Before typing, check **Jira evidence** for the issue status, assignee, visible blockers and last check time. This read sends the issue key alone. Refresh is automatic while the window is visible and active, roughly every 60–75 seconds after a successful read. It pauses after five idle minutes unless listening. Use **Refresh** to check sooner. A changed source or failed refresh withdraws the preview. Jira is checked again on submission.
 
@@ -105,7 +105,7 @@ Select **VIVIC Relay** in Rovo. Ask “Who accepted the latest VIVIC Relay hando
 
 ## Issue panel and transcript import
 
-For the **project meeting window**, choose a work item in an empty session. Expand **Import a VIVIC meeting** and pick a single-session JSONL file. Download [the five-turn sample](https://raw.githubusercontent.com/Bruce-Yii/vivic-relay/main/demo/release-decision.jsonl) as `release-decision.jsonl` or use the file in the public repository’s demo folder. The importer accepts up to 12,000 characters and 200 completed turns. It ignores assistant output and leaves past questions and playback commands inactive. A correction retires earlier proposals. Choose **Check this turn** on turn 2. The preview should include Android at 5%, iOS on hold and the 1% error stop condition. The earlier 25% plan should be superseded. No comment is sent by importing or reviewing.
+For the **project meeting window**, choose a work item in an empty session. Expand **Import a VIVIC meeting** and pick a single-session JSONL file or paste its contents and choose **Import pasted turns**. Download [the five-turn sample](https://raw.githubusercontent.com/Bruce-Yii/vivic-relay/main/demo/release-decision.jsonl) as `release-decision.jsonl` or use the file in the public repository’s demo folder. The importer accepts up to 12,000 characters and 200 completed turns. It ignores assistant output and leaves past questions and playback commands inactive. A correction retires earlier proposals. Choose **Check this turn** on turn 2. The preview should include Android at 5%, iOS on hold and the 1% error stop condition. The earlier 25% plan should be superseded. No comment is sent by importing or reviewing.
 
 Ask **Hey Relay, what is blocking us?** and then **Who owns it?** within 30 seconds. The second question uses the same issue. The reply uses the current Jira user's visible links and assignment. Acknowledgments keep the context. A new statement or an unrelated question ends it. To ask after a missed wake word use the question buttons under **Jira evidence**. Do not read restricted details aloud to a mixed audience.
 

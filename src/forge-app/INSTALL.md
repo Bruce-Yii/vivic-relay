@@ -1,6 +1,6 @@
 # VIVIC Relay and Context Card for Jira — installation and test guide
 
-> **Production 2.32.0** supports direct lookup by work item key and manual meeting turns in the same window.
+> **Production 2.33.0** supports direct lookup by work item key and manual meeting turns in the same window.
 > The existing demo site has Relay installed. Independent installation on a second site remains unverified.
 
 ## Install from the competition entry
@@ -26,6 +26,7 @@ If creation is unavailable, ask a project member for an existing key you can rea
 ## First run after installation
 
 1. Open any issue you can read. In **More actions** choose **VIVIC Relay meeting**.
+   Use the work item’s **•••** beside Share. The separate app actions menu opens the Context Card panel. In Chinese Jira, choose **更多操作 → VIVIC Relay meeting**. If multiple environments appear, select the entry without a development or staging suffix.
    If your site also has test builds, choose the entry without a development or staging suffix.
 2. Select **Try read-only example** and **Interrupt with a correction**.
    Compare the superseded 25% plan with the current Android 5% plan under **What changed**.

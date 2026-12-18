@@ -1,6 +1,6 @@
 # VIVIC Relay and Context Card for Jira
 
-> Codegeist 2026 · Production 2.32.0. VIVIC Relay checks meeting proposals against Jira,
+> Codegeist 2026 · Production 2.33.0. VIVIC Relay checks meeting proposals against Jira,
 > retires superseded plans and lets the assigned teammate accept a specific handoff.
 > Context Card remains the readiness review inside the issue.
 
@@ -17,7 +17,7 @@ the complete handoff. Only a different assignee can accept. A single reviewer ca
 | Rovo agent | Readiness and handoff questions tested in Rovo chat. Live checks covered two issues without a verified receipt. Acceptance with two accounts was simulated. |
 | Rovo skill + MCP module | Declared, deployed, manifest-tested. **Rovo Studio was not available on the test site, so the MCP path is unexercised** |
 | Vivic Live | A [local meeting desk](RELAY-TEST.md) accepts consented microphone input or audio replay. A recording mixing human and synthesized speech triggered live Jira reads on MOBL-71. Local duplex tests interrupted outgoing audio. Physical microphone and speaker verification is pending. |
-| Deployment | Production 2.32.0 deployed. Relay rechecks the issue after reserving a post and verifies both the comment and issue immediately before recording acceptance. Forge reports the demo site is up to date. The project page loaded a work item by key and returned a live blocker after a correction. On 2.22.0 the meeting window retained an earlier withdrawal and the issue panel read an unassigned proposal. The restricted-user path has only been tested offline. An independent installation on a second site remains unverified. |
+| Deployment | Production 2.33.0 deployed. Relay rechecks the issue after reserving a post and verifies both the comment and issue immediately before recording acceptance. Forge reports the demo site is up to date. The project page loaded a work item by key and returned a live blocker after a correction. On 2.22.0 the meeting window retained an earlier withdrawal and the issue panel read an unassigned proposal. The restricted-user path has only been tested offline. An independent installation on a second site remains unverified. |
 | Demo video | Earlier script covers Context Card. Relay recording is pending acceptance tests. |
 | Devpost submission | Working draft only. Not submitted. |
 
