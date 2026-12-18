@@ -272,10 +272,10 @@ export function detectSignals(issue, options = {}) {
       id: 'no-discussion',
       severity: 'hint',
       field: 'Comments',
-      title: 'Urgent but undiscussed',
+      title: 'Urgency needs clarification',
       detail:
-        'Highest priority, no acceptance criteria, and no comments: the urgency was never written down for the people doing the work.',
-      evidence: `Priority: ${issue.priority}; Acceptance criteria: none; Comments: 0`,
+        'No discussion was found outside generated cards and handoff proposals. Ask the team to explain the urgency.',
+      evidence: `Priority: ${issue.priority}; Acceptance criteria: none; Discussion excluding generated posts: none found`,
       question: 'Who else needs to agree this is urgent, and what did they say?',
       jiraAction: 'Start the discussion',
     });

@@ -15,7 +15,7 @@ export function makeRoom(invoke, render, interrupt, now=Date.now) {
     stream = meetingStream();
     seq = 0;
     interrupt();
-    set({example:0, turns:[], selected:null, checked:null, checking:false, posting:false, receipt:null, error:'', notice:'',
+    set({example:0, turns:[], selected:null, checked:null, checking:false, posting:false, receipt:null, receiptTurn:null, error:'', notice:'',
       evidence:null,sourceId:null, refreshing:false, observedAt:null, sourceError:'',query:null,followUntil:0,
       handoff:null,reading:false,accepting:false});
   }
@@ -89,7 +89,7 @@ export function makeRoom(invoke, render, interrupt, now=Date.now) {
     ) : state.turns;
     const patch = {turns:[t,...previous]};
     if(t.kind!=='ack')Object.assign(patch,{query:null,followUntil:0});
-    if(t.invalidates)patch.handoff=null;
+    if(t.invalidates){patch.handoff=null;patch.receiptTurn=null;}
     if (t.interrupt) interrupt();
     if (t.invalidates && state.selected) {
       if (state.checking) guard.invalidate();
@@ -147,12 +147,12 @@ export function makeRoom(invoke, render, interrupt, now=Date.now) {
     // stays on the desk until someone restates it in this room.
     const turns=state.turns.map(t=>t.invalidates && !t.replacedBy ? {...t,replacedBy:'desk'} : t);
     if(state.posting){
-      set({turns,notice:'Vivic Live reported a change during submission. Verify the result in Jira.'});
+      set({turns,receiptTurn:null,notice:'Vivic Live reported a change during submission. Verify the result in Jira.'});
       return;
     }
     guard.invalidate();
     interrupt();
-    set({turns,selected:null,checked:null,checking:false,refreshing:false,reading:false,
+    set({turns,receiptTurn:null,selected:null,checked:null,checking:false,refreshing:false,reading:false,
       query:null,followUntil:0,handoff:null,error:'',
       notice:'Proposal changed in Vivic Live. Restate the current plan before reviewing.'});
   }
@@ -176,7 +176,7 @@ export function makeRoom(invoke, render, interrupt, now=Date.now) {
         throw new Error();
       }
       const revised=state.turns.some(t=>t.index===submitted.index && t.replacedBy==='desk');
-      set({receipt:result.commentId,selected:null,notice:state.selected!==submitted?
+      set({receipt:result.commentId,receiptTurn:state.selected===submitted && !revised && result.indexed!==false?submitted.index:null,selected:null,notice:state.selected!==submitted?
         'Jira recorded turn '+submitted.index+' before the change. Check the comment and review the new proposal separately.':revised?
         'Comment posted during a change in Vivic Live. Check Jira and restate the corrected plan.':result.indexed===false?
         'Comment posted. Handoff tracking unavailable. Check Jira before taking action.':
@@ -193,12 +193,15 @@ export function makeRoom(invoke, render, interrupt, now=Date.now) {
   function checkHandoff(expected=null){
     if(state.example || state.posting || state.reading || state.refreshing || state.checking || state.selected)return;
     const writing=expected!==null;
+    if(state.turns.length && (writing || !state.receiptTurn))return;
+    const pinned=state.turns.length?state.receipt:null;
     const before=deskChanges;
     if(writing && (!expected.canAccept || expected!==state.handoff))return;
     interrupt();
     set({handoff:null,reading:true,accepting:writing,posting:writing,query:null,followUntil:0,error:'',notice:''});
     return guard.run(()=>writing?invoke('acceptHandoff',{version:expected.version}):invoke('readHandoff',{}),result=>{
       const valid=result?.ok && result.version && result.plan && result.sourceId &&
+        (!pinned || result.commentId===pinned) &&
         (!writing || (result.acceptedAt && result.version===expected.version));
       // A pending acceptance may already have committed for the earlier plan.
       // Keep the write locked until it settles, then retire the stale receipt.
@@ -212,7 +215,7 @@ export function makeRoom(invoke, render, interrupt, now=Date.now) {
       const verified=result?.evidence && result.sourceId;
       set({handoff:valid?result:null,reading:false,accepting:false,posting:false,
         evidence:verified?result.evidence:null,observedAt:verified?Date.now():null,sourceId:verified?result.sourceId:null,
-        sourceError:'',notice:valid?'':writing?'Acceptance unconfirmed. Check the latest handoff before retrying.':
+        sourceError:'',notice:valid?'':pinned?'This comment is no longer the latest verified handoff. Check Jira before continuing.':writing?'Acceptance unconfirmed. Check the latest handoff before retrying.':
           result?.kind==='recheck'?result.message:'No current handoff verified. Check the latest Jira comment and permissions.'});
     });
   }

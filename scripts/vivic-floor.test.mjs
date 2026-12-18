@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {likelyReply,shouldRevise,delayedAck} from './vivic-floor.mjs';
+import {likelyReply,shouldRevise,delayedAck,overlapControl} from './vivic-floor.mjs';
 
 test('readback templates do not become corrections, but explicit takeovers still win',()=>{
   assert.ok(likelyReply('This issue is assigned to an application account. Assign a person and review the new version before handing off.','owner'));
@@ -19,9 +19,21 @@ test('readback templates do not become corrections, but explicit takeovers still
 test('delayed acknowledgments need speech within their own span and cannot authorize a command',()=>{
   const u={definite:true,text:'Yes.',startMs:200,endMs:730};
   assert.ok(delayedAck(u,3000,[340,350]));
+  assert.ok(delayedAck({...u,endMs:940},2100,[340]));
   assert.equal(delayedAck(u,1000,[340]),false);
   for(const times of [[],[240],[740],[180,810]])assert.equal(delayedAck(u,3000,times),false);
   for(const text of ['Stop','Yes, send it','Okay?','You','Yes, stop.','Yes, change to 5%'])
     assert.equal(delayedAck({...u,text},3000,[340]),false);
   assert.equal(delayedAck({...u,definite:false},3000,[340]),false);
+});
+
+test('an overlapping stop needs an in-span keyword and never replaces business speech',()=>{
+  assert.equal(overlapControl('Tom, yes.','statement',200,1260,[1040]),true);
+  assert.equal(overlapControl('Yes.','ack',200,1260,[1040]),true);
+  for(const hits of [[],[120],[1400],[200,1261]])
+    assert.equal(overlapControl('Yes.','ack',200,1260,hits),false);
+  for(const text of ['Release, yes','Yes?','Ship, yes.','Android 5%, yes.','Check the rollout.'])
+    assert.equal(overlapControl(text,'statement',200,1260,[1040]),false);
+  assert.equal(overlapControl('yes','correction',200,1260,[1040]),false);
+  assert.equal(overlapControl('yes','ack',200,2500,[1040]),false);
 });

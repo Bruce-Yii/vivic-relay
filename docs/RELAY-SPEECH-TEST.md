@@ -33,3 +33,5 @@ To train the additional early detector, install PyTorch and ONNX, prepare the sp
 ### Decoder load
 
 The Windows sender requests above-normal priority only for its local speech child process, with three decoder threads. On a busy CPU the upstream short-word filter can discard delayed acknowledgments. Relay retains a local final only for a short affirmative with sustained speech in its original audio interval, tags it as local ASR, and counts recoveries in the replay report. Finite offline input waits up to 20 seconds for the recognizer to drain. Under simultaneous decoding load, a later stop may supersede resume before transcription completes. The six-turn probe deliberately flags that missed resume. Stop still wins.
+
+The 12-turn fixed replay reports two separate counts. Text controls are recognized from the transcript alone. Playback stops also include an acoustic keyword in the exact time span of a short overlapping affirmative. Relay preserves the original words even when the detector stops playback. This evidence cannot create a Jira proposal or accept one. The timing column measures the input stream, not physical speaker silence.

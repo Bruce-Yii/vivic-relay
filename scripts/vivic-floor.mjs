@@ -2,8 +2,8 @@
 // within the actual ASR span instead of the time the decoder finished.
 export function delayedAck(u,nowMs,voiced){
   return u.definite && /^(?:yes|yeah|okay|ok)[.!]?$/iu.test(u.text.trim()) &&
-    nowMs-u.endMs>=1500 && u.startMs>=0 && u.endMs>u.startMs &&
-    voiced.some(t=>t>=u.startMs+60 && t<=u.endMs);
+    u.startMs>=0 && u.endMs>u.startMs &&
+    voiced.some(t=>t>=u.startMs+60 && t<=u.endMs && nowMs-t>=1500);
 }
 
 // No Jira fields cross into this process. Recognize only the short English
@@ -21,4 +21,12 @@ export function likelyReply(text,topic){
 export function shouldRevise(text,kind){
   return kind==='correction'||(kind==='statement' &&
     /%|\b(?:release|rollout|deploy|android|ios|cancel|pause|percent|ship|revert|rollback|launch)\b/i.test(text));
+}
+// Bind a detector hit to this utterance, never to whichever final arrives
+// next. Keep the transcript and the playback decision separate.
+export function overlapControl(text,kind,start,end,hits){
+  if(!['ack','statement'].includes(kind)||end<=start||end-start>1750)return false;
+  if(!hits.some(at=>at>start && at<=end))return false;
+  if(shouldRevise(text,kind)||/[?？]/u.test(text))return false;
+  return /^(?:[a-z]+[, ]+)?(?:yes|yeah)[.!]?$/iu.test(text.trim());
 }

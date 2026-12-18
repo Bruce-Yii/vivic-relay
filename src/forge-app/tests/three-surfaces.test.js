@@ -156,7 +156,7 @@ test('T6: an issue with comments is never reported as undiscussed by the audit',
   const row = audit.worst.find((r) => r.key === 'SAME-1');
 
   assert.equal(
-    row.topGap === 'Urgent but undiscussed',
+    row.topGap === 'Urgency needs clarification',
     false,
     'an issue with twelve comments must not be flagged as having no discussion',
   );

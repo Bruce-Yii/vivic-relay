@@ -36,4 +36,4 @@ Open **VIVIC Relay** in the project or **VIVIC Relay meeting** on an issue. Use 
 
 ## Release status · 2026-12-18
 
-Codegeist 2026, Apps for Software Teams. Production 2.14.0 includes Relay. The project page was verified on 2.13.0 and the issue action on 2.12.0 on the existing Jira demo site. Independent installation and two-account acceptance still need live verification. [Voice mode](docs/RELAY-SPEECH-TEST.md) is experimental and needs separate local setup. No hosted installation, credentials, meeting recordings or private site configuration are included.
+Codegeist 2026, Apps for Software Teams. Production 2.16.0 includes Relay. A test proposal posted through the meeting window on 2.15.0 was verified in Jira and read back again on 2.16.0. Independent installation and two-account acceptance still need live verification. [Voice mode](docs/RELAY-SPEECH-TEST.md) is experimental and needs separate local setup. No hosted installation, credentials, meeting recordings or private site configuration are included.

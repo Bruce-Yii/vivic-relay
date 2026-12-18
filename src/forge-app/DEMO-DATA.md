@@ -51,7 +51,7 @@ Gaps the app will report:
 - **[risk]** Untouched for 44 days — Last updated 2026-11-01T09:00:00.000+0000
 - **[risk]** Summary does not name the work — Summary: "Fix bug"
 - **[hint]** Not routed to any area — Components: none; Labels: none
-- **[hint]** Urgent but undiscussed — Priority: Highest; Acceptance criteria: none; Comments: 0
+- **[hint]** Urgency needs clarification — Priority: Highest; Acceptance criteria: none; Discussion excluding generated posts: none found
 - **[hint]** Not estimated — Original estimate: none
 
 Verdict: *"PROJ-142 is not ready: 3 blocking gaps to close first."*

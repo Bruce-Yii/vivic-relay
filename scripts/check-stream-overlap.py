@@ -50,13 +50,17 @@ if __name__=='__main__':
         out,logs=proc.communicate(timeout=30)
         assert proc.returncode==0, logs.decode(errors='replace')[-1200:]
         finals=[l.split() for l in logs.decode().splitlines() if ' final ' in l and l.startswith('Timing')]
-        lines=[json.loads(l)['data']['text'] for l in out.splitlines()]
+        events=[json.loads(l)['data'] for l in out.splitlines()]
+        lines=[e['text'] for e in events]
         print('local delayed acknowledgments',logs.count(b'Local ASR delayed acknowledgment'))
         assert len(lines)==len(finals)==len(cases), ('missing or merged turns',len(finals),lines)
         for i,(row,text) in enumerate(zip(finals,lines)):
             print(cases[i][:2],row[3],text)
         assert all(row[3]=='ack' for row in finals[3::4]), 'acknowledgment interrupted playback'
         print('controls',sum(row[3]=='control' for row in finals),'of 9')
+        decisions=[row[3]=='control' or e.get('playback')=='stop' for row,e in zip(finals,events)]
+        print('playback stops',sum(decisions),'of 9')
+        assert decisions==[i%4!=3 for i in range(len(cases))], 'missed stop or false interruption'
         print('turns',len(lines),'of',len(cases))
         hits=[int(l.split()[-1]) for l in logs.decode().splitlines() if ' keyword ' in l]
         print('keyword timing',hits)

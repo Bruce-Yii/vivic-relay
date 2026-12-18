@@ -17,7 +17,7 @@ const {loadConfig}=await import(`../work/vivic-live/${revision}/src/config.ts`);
 const {RealtimeSession}=await import(`../work/vivic-live/${revision}/src/session.ts`);
 const {LocalStreamingAsr}=await import(`../work/vivic-live/${revision}/src/providers/localSpeech.ts`);
 const fastControl=revision==='vivic-live'?null:(await import(`../work/vivic-live/${revision}/src/controls.ts`)).classifyFastControl;
-import {likelyReply,shouldRevise,delayedAck} from './vivic-floor.mjs';
+import {likelyReply,shouldRevise,delayedAck,overlapControl} from './vivic-floor.mjs';
 import {makeRoom} from '../src/forge-app/src/live/room.js';
 import {readMeeting} from '../src/forge-app/src/core/meeting.js';
 
@@ -97,7 +97,8 @@ try{
   const start=performance.now(),elapsed=()=>Math.round(performance.now()-start);
   let state,partial=0,sent=0;
   const rows=[],events=[],errors=[],requests=[];
-  let finalEnd=0,stopAt=0;
+  let finalStart=0,finalEnd=0,stopAt=0;
+  const keywordHits=[];
   const superseded=()=>finalEnd>0 && finalEnd<stopAt;
   const room=makeRoom(async action=>{
     assert.equal(action,'meetingEvidence');
@@ -116,6 +117,10 @@ try{
     const detected=(at,kind)=>{
       if(!Number.isFinite(at)||desk?.ended||sent/32-at>(kind==='keyword'?300:1800))return;
       if(timing)console.error('Timing',Date.now(),kind,at,sent/32);
+      if(kind==='keyword'){
+        keywordHits.push(at);
+        if(keywordHits.length>32)keywordHits.shift();
+      }
       if(!desktop || !pendingReply || at<=questionAt || elapsed()>=replyUntil || fastStop)return;
       // Only yield the floor. Keep the original words for the final transcript.
       generation++;
@@ -194,8 +199,13 @@ try{
         desk.notify({text:row.text,label:row.kind==='question'?'Question cancelled':row.kind});
         return;
       }
+      const audioStop=overlapControl(row.text,row.kind,finalStart,finalEnd,keywordHits);
+      if(audioStop){
+        row.playback='stop';
+        e={...e,data:{...e.data,playback:'stop'}};
+      }
       if(desktop){
-        if(row.kind==='ack'&&!fastStop)desk.notify({resume:true});
+        if(row.kind==='ack'&&!fastStop&&!audioStop)desk.notify({resume:true});
         else{
           paused=false;
           if(state.query?.index!==state.turns[0]?.index)generation++;
@@ -207,12 +217,13 @@ try{
       if(state.query?.index===state.turns[0]?.index){replyUntil=elapsed()+15000;questionAt=sent/32;}
       if(row.kind!=='ack')pendingReply=!!row.topic;
       if(fastStop && state.query?.index!==state.turns[0]?.index)pendingReply=false;
-      const playbackControl=fastStop && ['ack','statement'].includes(row.kind);
+      if(audioStop)pendingReply=false;
+      const playbackControl=audioStop || (fastStop && ['ack','statement'].includes(row.kind));
       interrupted=fastStop=false;
       rows.push(row);
       if(timing)console.error('Timing',Date.now(),'final',row.kind,row.topic??'-',sent/32);
       if(!stdin)console.error(JSON.stringify(row));
-      if(desktop)desk.notify({text:row.text,label:playbackControl?'Playback stopped · Check transcript':
+      if(desktop)desk.notify({text:row.text,label:playbackControl?'Stop detected · Check transcript':
         state.query?.index===state.turns[0]?.index?'Jira · '+row.topic:row.kind});
       if(stdin&&!mic&&!desktop)process.stdout.write(JSON.stringify(e)+'\n');
     }
@@ -222,6 +233,7 @@ try{
     const recognizer=local=new LocalStreamingAsr(c.localUrl);
     recognizer.on('utterance',u=>{
       if(!u.definite)return;
+      finalStart=u.startMs;
       finalEnd=u.endMs;
       finalSeen=false;
       // Vivic emits accepted finals synchronously. Restore only a verified

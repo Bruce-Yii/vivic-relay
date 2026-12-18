@@ -95,7 +95,9 @@ test('neither generated comment answers an unanswered issue, even when posted as
   assert.equal(comments.length,2);
   const after=await buildContextCard(client,input);
   assert.deepEqual(after.card.signals,before.card.signals);
-  assert.ok(after.card.signals.some(s=>s.id==='no-discussion'));
+  const hint=after.card.signals.find(s=>s.id==='no-discussion');
+  assert.match(hint.evidence,/excluding generated posts/);
+  assert.doesNotMatch(hint.detail+hint.evidence,/no comments|comments: 0/i);
   comments.push({body:adf('Context Card — 0/100\nWe need a release owner.')});
   assert.equal(normalizeIssue(raw,{comments}).comments.length,1);
 });

@@ -84,9 +84,9 @@
         "id": "no-discussion",
         "severity": "hint",
         "field": "Comments",
-        "title": "Urgent but undiscussed",
-        "detail": "Highest priority, no acceptance criteria, and no comments: the urgency was never written down for the people doing the work.",
-        "evidence": "Priority: Highest; Acceptance criteria: none; Comments: 0",
+        "title": "Urgency needs clarification",
+        "detail": "No discussion was found outside generated cards and handoff proposals. Ask the team to explain the urgency.",
+        "evidence": "Priority: Highest; Acceptance criteria: none; Discussion excluding generated posts: none found",
         "question": "Who else needs to agree this is urgent, and what did they say?",
         "jiraAction": "Start the discussion"
       },

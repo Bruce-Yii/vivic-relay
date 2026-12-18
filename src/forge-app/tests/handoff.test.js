@@ -353,3 +353,35 @@ test('a Vivic correction during acceptance retires the earlier receipt even if J
     assert.match(state.notice,/Restate/);
   }
 });
+
+test('the posting room reads only its own receipt, without accepting it or losing the transcript',async()=>{
+  const f=await setup();
+  let state,reads=0,latest=await f.invoke('host');
+  const room=makeRoom(async action=>{
+    if(action==='reviewRelay')return {ok:true,review:{},revision:'v1'};
+    if(action==='postRelay')return f.posted;
+    assert.equal(action,'readHandoff');
+    reads++;
+    return latest;
+  },s=>state=s,()=>{});
+  room.accept('Android 5%, pause at 1% errors');
+  await room.select(1);
+  await room.post(state.checked);
+  assert.equal(state.receiptTurn,1);
+  await room.checkHandoff();
+  assert.equal(state.handoff.commentId,f.posted.commentId);
+  assert.equal(state.turns.length,1);
+  assert.equal(state.handoff.canAccept,false);
+  await f.invoke('qa',latest.version);
+  latest=await f.invoke('host');
+  await room.refresh();
+  assert.ok(state.handoff.acceptedAt);
+  latest={...latest,commentId:'other'};
+  await room.checkHandoff();
+  assert.equal(state.handoff,null);
+  assert.match(state.notice,/no longer/);
+  room.deskRevision();
+  await room.checkHandoff();
+  assert.equal(state.receiptTurn,null);
+  assert.equal(reads,3);
+});

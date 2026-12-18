@@ -42,10 +42,10 @@ GAPS, in the order the panel lists them:
    Why:      Nothing says which part of the product this touches, so it will not reach the right reviewer.
    Evidence: Components: none; Labels: none
 
-7. [HINT] Urgent but undiscussed
+7. [HINT] Urgency needs clarification
    Field:    Comments
-   Why:      Highest priority, no acceptance criteria, and no comments: the urgency was never written down for the people doing the work.
-   Evidence: Priority: Highest; Acceptance criteria: none; Comments: 0
+   Why:      No discussion was found outside generated cards and handoff proposals. Ask the team to explain the urgency.
+   Evidence: Priority: Highest; Acceptance criteria: none; Discussion excluding generated posts: none found
 
 8. [HINT] Not estimated
    Field:    Time tracking

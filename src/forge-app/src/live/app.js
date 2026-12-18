@@ -125,15 +125,16 @@ export async function mount({invoke, context}) {
       } else if(t.text.length>400) node(el,'small','Shorten the proposal to 400 characters before reviewing.');
     }
     if(!s.selected){
-      if(key && !s.turns.length){
+      if(key && (!s.turns.length || s.receiptTurn)){
         const row=node(review,'div','','row');
-        button(row,s.reading?'Checking handoff…':'Check latest handoff',()=>room.checkHandoff(),s.refreshing || s.reading || s.posting);
+        button(row,s.reading?'Checking handoff…':s.receiptTurn?'Check posted handoff':'Check latest handoff',()=>room.checkHandoff(),s.refreshing || s.reading || s.posting);
         if(s.handoff){
           const h=s.handoff;
           node(review,'h3',(isDemo?'Simulation · ':'')+'Proposal · Comment '+h.commentId);
           node(review,'p',h.plan,'box');
           node(review,'p','Acceptance records responsibility for this version only. It does not approve release or change the assignee.','muted');
           if(h.acceptedAt)node(review,'p',h.assignee+' accepted · '+new Date(h.acceptedAt).toLocaleString());
+          else if(s.receiptTurn)node(review,'p','Waiting for the assigned teammate to accept. '+(h.reason||''));
           else if(h.canAccept){
             const actions=node(review,'div','','row');
             button(actions,isDemo?'Simulate acceptance as Sam':'I accept this handoff',()=>{

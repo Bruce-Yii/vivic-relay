@@ -58,6 +58,9 @@ async def session(ws):
     onset = None
     probed = False
     fallback = None
+    # A speculative Whisper pass shares the same worker as final decoding.
+    # Skip it when the preceding final cost more than the lookahead window.
+    probe_budget = True
     control = ""
     checked_ack = detected_ack = False
     ack_word = ""
@@ -88,7 +91,7 @@ async def session(ws):
                 if detected_ack:print("overlap-stop",total//32,flush=True)
             if control:
                 await ws.send(json.dumps(dict(key=str(seq), text=control, definite=False)))
-        if onset is not None and not detected_ack and not control and not ack_word and fallback is None and total-onset >= 800*32:
+        if probe_budget and onset is not None and not detected_ack and not control and not ack_word and fallback is None and total-onset >= 800*32:
             offset = max(0, onset - 120*32 - (total-len(pcm)))
             samples = np.frombuffer(pcm[offset:], "<i2").astype(np.float32)/32768
             if len(samples)>=11200 and np.mean(samples[-960:]**2)<0.0001:
@@ -135,7 +138,9 @@ async def session(ws):
             frames = audio[-16000:].reshape(-1, 320)
             end = len(audio) - 16000 + (int(np.argmin(np.mean(frames ** 2, axis=1))) + 1) * 320
         base = (total - len(pcm)) // 32
+        before = asyncio.get_running_loop().time()
         text = await asyncio.to_thread(decode, audio[span["start"]:end])
+        probe_budget = asyncio.get_running_loop().time() - before < .45
         if not detected_ack and overlap_stop(text,audio[span["start"]:end+2400]):
             print('overlap-stop',total//32,flush=True)
         if text:
