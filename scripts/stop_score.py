@@ -28,6 +28,10 @@ def score(samples):
     partial=probability(causal,x)
     if partial>.9:
         full=probability(mixed,x)
+        # A competing word can fool both partial and full classifiers.
+        # Veto only their fallback when both paired models disagree.
+        if full>.65 and probability(paired,x)<.1 and probability(guard,x)<.25:
+            return ordinary
         if meeting>.5 and partial>.98 and full>.90:return 1.
         # A single-speaker veto needs stronger corroboration on a mixture.
         # The existing three-frame quorum applies to both paths.

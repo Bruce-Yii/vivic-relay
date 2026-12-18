@@ -78,6 +78,7 @@ with subprocess.Popen(['node','scripts/vivic-stream.mjs','--stdin','--timing','-
         print('yes-only triggers',false_hits,'duplicates',len(indices)-len(delays),
               'corroborations merged',logs.count(b'Corroborated stop'))
         print('first event from stop onset, stream ms',matched)
+        if stats['slow']:print('first hits over 900 ms',stats['slow'])
         if matched:print('median ms',np.median(list(matched.values())))
         print('holdout hits',stats['hits'],'/',pairs,'missed',len(missed),
               'duplicates',stats['duplicates'],'false positives',len(false_hits),

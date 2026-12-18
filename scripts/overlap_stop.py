@@ -16,7 +16,7 @@ def logits(model,x):
     pred=np.concatenate([model.run(None,{key:row[None]})[0] for row in x])
     p=np.exp(pred-pred.max(axis=1,keepdims=True))
     return p[:,1]/p.sum(axis=1)
-def inspect_turn(audio):
+def inspect_turn(audio, *, with_ends=False):
     # Shift the crop start to separate a late entering voice. Do not
     # assume a known time offset between the speakers.
     if len(audio)<3200:return None
@@ -27,13 +27,16 @@ def inspect_turn(audio):
     last=min(len(x),19200)
     x=np.pad(x,(0,12800))
     windows=[]
+    ends=[]
     for start in range(0,min(last-3200,8000),640):
         for end in range(start+3840,min(last+1920,start+12800)+1,640):
             win=np.zeros(12800,dtype='float32')
             win[start-end:]=x[start:end]
             windows.append(win)
+            ends.append(end)
     if not windows:return None
-    return np.stack(windows)
+    batch=np.stack(windows)
+    return (batch,np.asarray(ends)) if with_ends else batch
 
 
 mixed=load(Path(__file__).with_name('stop-mixed.onnx'))
@@ -92,17 +95,22 @@ def overlap_stop(text,audio):
     kind=affirmative_kind(audio,review=True)
     if kind in ('solo','reject'):return False
     if kind=='corroborated':return True
-    windows=inspect_turn(audio)
-    if windows is None:return False
+    crops=inspect_turn(audio,with_ends=True)
+    if crops is None:return False
+    windows,ends=crops
     # Require agreement on the SAME crops. A positive onset-aligned turn
     # can corroborate a crop classifier but cannot cancel playback alone.
     joint=strong=0
+    # Different left crops of one endpoint repeat the same speech evidence.
+    joint_ends=set()
     for start in range(0,len(windows),16):
         batch=features(windows[start:start+16])
         first=logits(mixed,batch)>.85
         if not first.any() and kind!='mixed':continue
         second=logits(double,batch)>.94
-        joint+=np.count_nonzero(first & second)
+        aligned=first & second
+        joint+=np.count_nonzero(aligned)
+        joint_ends.update(ends[start:start+16][aligned])
         strong+=np.count_nonzero(second)
-        if joint>=4 or (kind=='mixed' and strong>=4):return True
+        if (joint>=4 and len(joint_ends)>=2) or (kind=='mixed' and strong>=4):return True
     return False

@@ -21,13 +21,25 @@ def holdout_stats(actions, pairs, case_ms=3000, onset_ms=400):
     """First-event latency bookkeeping for the holdout replay, without audio or Node."""
     indices = [int(row[3]) // case_ms for row in actions]
     delays = {}
+    first = {}
     for index, row in zip(indices, actions):
+        first.setdefault(index, row)
         delays.setdefault(index, int(row[4]) - case_ms * index - onset_ms)
     premature = [i for i, row in zip(indices, actions)
                  if i < pairs and min(int(row[3]), int(row[4])) < i * case_ms + onset_ms]
     matched = {k: v for k, v in delays.items() if 0 <= k < pairs and k not in premature}
+    # The two timestamps are input sample positions. The difference includes
+    # recognition and buffering, not just transport or speaker output.
+    slow = {}
+    for index, total in matched.items():
+        if total <= 900:
+            continue
+        row = first[index]
+        evidence = int(row[3]) - case_ms * index - onset_ms
+        slow[index] = {'path': row[2], 'sample_ms': evidence,
+                       'additional_stream_ms': total - evidence, 'total_ms': total}
     latencies = list(matched.values())
-    return {'indices': indices, 'delays': delays, 'matched': matched,
+    return {'slow': slow, 'indices': indices, 'delays': delays, 'matched': matched,
             'latencies': latencies, 'hits': len(matched),
             'premature': premature,
             'missed': sorted(set(range(pairs)) - set(matched)),

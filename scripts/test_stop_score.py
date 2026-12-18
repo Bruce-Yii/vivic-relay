@@ -25,6 +25,25 @@ class PrefixTest(unittest.TestCase):
         self.assertLessEqual(worker.score(samples),.90)
         self.assertFalse(worker.mixed_prefix(samples,640))
 
+    def test_competing_word_veto_only_applies_to_fallback(self):
+        audio=np.zeros(12800,dtype='float32')
+        for votes,expected in [
+            ([.8,.97],True),                         # ordinary command
+            ([.8,.5,.99,.99,.04,.07],False),        # both reject
+            ([.8,.5,.99,.99,.04,.8],True),          # one rejects
+            ([.8,.5,.99,.99,.7],True)]:
+            with self.subTest(votes=votes),patch.object(worker,'probability',side_effect=votes):
+                self.assertEqual(worker.score(audio)>.90,expected)
+
+    def test_repeated_left_crops_must_cover_distinct_endpoints(self):
+        audio=np.zeros(12800,dtype='float32')
+        windows=np.zeros((4,len(audio)),dtype='float32')
+        for ends,accepted in [([8000]*4,False),([8000]*3+[8640],True)]:
+            with self.subTest(ends=ends),patch.object(review,'affirmative_kind',return_value=None), patch.object(
+                    review,'inspect_turn',return_value=(windows,np.array(ends))),patch.object(
+                    review,'logits',return_value=np.ones(4)):
+                self.assertEqual(review.overlap_stop('Yes.',audio),accepted)
+
     def test_silence_never_probed(self):
         self.assertEqual(replay([],np.zeros(32000)), ([],[]))
 

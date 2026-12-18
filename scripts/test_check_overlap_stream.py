@@ -123,6 +123,23 @@ class HoldoutStatsTest(unittest.TestCase):
         self.assertEqual(stats['matched'], {0: 250})
 
 
+class SlowHitTest(unittest.TestCase):
+    def test_first_hit_is_split_at_sample_position(self):
+        row=action(1,1040,kind='overlap')
+        row[4]+=540
+        stats=holdout_stats([action(0,900),row,action(1,1800)],pairs=2)
+        self.assertEqual(stats['slow'],{1:{'path':'overlap','sample_ms':1040,
+                         'additional_stream_ms':540,'total_ms':1580}})
+        self.assertEqual(stats['duplicates'],1)
+
+    def test_premature_and_controls_are_not_slow_hits(self):
+        row=action(0,-10)
+        row[4]+=1500
+        stats=holdout_stats([row,action(1,1300)],pairs=1)
+        self.assertEqual(stats['slow'],{})
+        self.assertFalse(passes_replay(stats))
+
+
 class OriginalOutputTest(unittest.TestCase):
     def test_original_prints_are_preserved(self):
         text = SOURCE.read_text(encoding='utf-8')

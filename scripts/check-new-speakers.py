@@ -6,6 +6,7 @@ import hashlib
 import io
 from pathlib import Path
 import runpy
+import sys
 import tarfile
 import zipfile
 import numpy as np
@@ -27,7 +28,10 @@ def load(raw):
     return x, hashlib.sha256(x.tobytes()).digest()
 
 
-def cases():
+COMPETING = ('left', 'no', 'up', 'right', 'down', 'go')
+
+
+def cases(*, negatives=False):
     with ARCHIVE.open('rb') as source:
         if hashlib.file_digest(source, 'sha256').hexdigest() != SHA:
             raise ValueError('Unexpected Speech Commands test archive')
@@ -37,7 +41,8 @@ def cases():
             if name.startswith('mini_speech_commands/') and name.endswith('.wav'):
                 seen.add(identify(name))
                 fingerprints.add(load(mini.read(name))[1])
-    candidates = {'stop': {}, 'yes': {}}
+    labels = ('stop','yes',*COMPETING) if negatives else ('stop','yes')
+    candidates = {label: {} for label in labels}
     with tarfile.open(ARCHIVE, 'r|gz') as source:
         for member in source:
             label = Path(member.name).parent.name
@@ -55,10 +60,10 @@ def cases():
             if speaker not in items or member.name < items[speaker][0]:
                 items[speaker] = (member.name, x)
 
-    def take(label, other):
+    def take(label, other, count=PAIRS):
         pool = candidates[label]
-        keys = sorted(pool.keys()-seen, key=lambda k: (k in candidates[other], k))[:PAIRS]
-        if len(keys) != PAIRS:
+        keys = sorted(pool.keys()-seen, key=lambda k: (k in candidates[other], k))[:count]
+        if len(keys) != count:
             raise ValueError('Not enough new speakers')
         seen.update(keys)
         for key in keys:
@@ -66,10 +71,14 @@ def cases():
             x *= .6/np.max(abs(x))
             yield x[np.flatnonzero(abs(x)>.03)[0]:]
 
-    stops = list(take('stop', 'yes'))
+    targets = list(take('stop', 'yes'))
     answers = list(take('yes', 'stop'))
+    if negatives:
+        # Consume the positive cohort first so no speaker is shared.
+        answers = list(take('yes', 'stop',len(COMPETING)))
+        targets = [next(take(label, 'yes', 1)) for label in COMPETING]
     mixed, controls = [], []
-    for i, (x, y) in enumerate(zip(stops, answers)):
+    for i, (x, y) in enumerate(zip(targets, answers, strict=True)):
         a = np.zeros(48000)
         t = 6400 - (i%5+1)*800
         a[t:t+len(y)] = y
@@ -79,6 +88,30 @@ def cases():
     return mixed + controls
 
 
+def check_negatives():
+    """Independent non-command mixtures and forced affirmative review."""
+    from stop_score import detect
+    from overlap_stop import overlap_stop
+    audio = cases(negatives=True)
+    count = len(COMPETING)
+    assert len(audio) == 2 * count
+    alarms, replies = [], []
+    for i, (mix, yes) in enumerate(zip(audio[:count], audio[count:], strict=True)):
+        pcm = (mix.clip(-1,1)*32767).astype('<i2')
+        if list(detect(io.BytesIO(pcm.tobytes()))):
+            alarms.append(i)
+        start = np.flatnonzero(yes)[0]
+        if any(overlap_stop('yes',yes[start:start+n]) for n in (10240,16000,32000)):
+            replies.append(i)
+    print('Non-command mixtures',len(alarms),'of',count,alarms)
+    print('Forced Yes review',len(replies),'of',count,replies)
+    return bool(alarms or replies)
+
+
 if __name__ == '__main__':
+    if '--negatives' in sys.argv:
+        if sys.argv[1:] != ['--negatives']:
+            raise SystemExit('Use --negatives alone for offline negative controls')
+        raise SystemExit(int(check_negatives()))
     runpy.run_path(str(Path(__file__).with_name('check-overlap-stream.py')),
                    init_globals={'holdout': cases()})
