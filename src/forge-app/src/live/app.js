@@ -92,6 +92,16 @@ export function projectPicker($, project, result, choose, createIssue){
   };
 }
 
+export function bindTurn(draft,room){
+  // The work-item lookup has its own form, even when hidden on an issue.
+  draft.form.onsubmit=event=>{
+    event.preventDefault();
+    const value=draft.value;
+    draft.value='';
+    room.accept(value);
+  };
+}
+
 export async function mount({invoke, context, createIssue}) {
   const $ = id => document.getElementById(id);
 
@@ -359,12 +369,7 @@ export async function mount({invoke, context, createIssue}) {
   for(const [id,question] of [['blockers','Relay, what is blocking us?'],['owner','Relay, who owns it?']]){
     $(id).onclick=()=>{if(key && !state.posting)room.accept(question);};
   }
-  document.querySelector('form').onsubmit=e=>{
-    e.preventDefault();
-    const value=$('draft').value;
-    $('draft').value='';
-    room.accept(value);
-  };
+  bindTurn($('draft'),room);
   // Avoid polling an abandoned tab. Manual refresh and final server-side
   // revalidation remain available even when the meeting is idle.
   let lastActivity=Date.now();

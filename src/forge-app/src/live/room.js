@@ -31,17 +31,27 @@ export function makeRoom(invoke, render, interrupt, now=Date.now) {
     // A teammate can accept in Forge storage without changing the Jira issue.
     // Re-read the displayed receipt, pin its version and retire the old button.
     const pinned=state.handoff;
+    const retirement=state.retirement;
+    const priorSource=state.sourceId;
+    const reviewReceipt=!!(pinned || retirement);
     const sequence=seq;
     set({refreshing:true,sourceError:'',handoff:null});
-    return guard.run(()=>invoke(pinned?'readHandoff':'meetingEvidence',{}),result=>{
+    return guard.run(()=>invoke(reviewReceipt?'readHandoff':'meetingEvidence',{}),result=>{
       const ok=result?.ok && result.sourceId && result.evidence;
-      const visible=(ok || pinned) && result?.sourceId && result.evidence;
+      const visible=(ok || reviewReceipt) && result?.sourceId && result.evidence;
       const patch={refreshing:false,evidence:visible?result.evidence:null,observedAt:visible?Date.now():null,
         sourceError:visible?'':'Jira evidence unavailable. Refresh to try again.'};
       if (state.query && (!ok || state.sourceId!==result.sourceId)) interrupt();
       patch.sourceId=visible?result.sourceId:null;
-      if(pinned && seq===sequence){
-        if(ok && pinned.version===result.version && result.sourceId===pinned.sourceId &&
+      if(reviewReceipt && seq===sequence){
+        // Looking at the original Jira comment can trigger a tab refresh.
+        // Never reuse an old action or silently switch to a newer receipt.
+        const fresh=result?.retirement;
+        if(retirement && visible && !result.ok && result.kind==='recheck' &&
+           fresh?.stale && fresh.canWithdraw && fresh.version===retirement.version &&
+           fresh.commentId===retirement.commentId && result.sourceId===priorSource){
+          patch.retirement=fresh;
+        }else if(pinned && ok && pinned.version===result.version && result.sourceId===pinned.sourceId &&
            result.plan===pinned.plan && result.commentId===pinned.commentId){
           patch.handoff={...result,canAccept:!!result.canAccept && !result.acceptedAt};
         }else{

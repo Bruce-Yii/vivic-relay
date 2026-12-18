@@ -267,3 +267,30 @@ test('project picker keeps direct lookup when Jira cannot open its creation dial
   assert.match($('lookupHelp').textContent,/toolbar/);
   assert.equal($('chooser').hidden,false);
 });
+
+test('adding a turn prevents navigation and never replaces the project lookup submit handler',async()=>{
+  const {bindTurn,projectPicker}=await import('../src/live/app.js');
+  for(const project of [true,false]){
+    const elements={},$=id=>elements[id]??={textContent:''};
+    const selected=[],turns=[];
+    $('draft').form={};
+    bindTurn($('draft'),{accept:value=>turns.push(value)});
+    if(project){
+      projectPicker($,'OPS',{ok:true,issues:[]},key=>selected.push(key));
+      $('directKey').value='OPS-23';
+      $('issues').options=[{value:'OPS-23'}];
+      $('lookup').onsubmit({preventDefault(){}});
+      assert.deepEqual(selected,['OPS-23']);
+    }
+    const lines=['Release at 25%.','Wait, Android only at 5%.'];
+    let prevented=0;
+    for(const line of lines){
+      $('draft').value=line;
+      $('draft').form.onsubmit({preventDefault(){prevented++;}});
+      assert.equal($('draft').value,'');
+    }
+    assert.equal(prevented,2);
+    assert.deepEqual(turns,lines);
+    assert.deepEqual(selected,project?['OPS-23']:[]);
+  }
+});

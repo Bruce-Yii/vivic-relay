@@ -478,3 +478,70 @@ test('an author retry after a lost withdrawal response confirms only the same vi
     assert.equal((await w.read('qa')).canAccept,true);
   }
 });
+
+test('losing access during acceptance cannot leave a receipt that reappears on access restoration', async () => {
+  const w=world();
+  await w.propose('host');
+  const view=await w.read('qa');
+  const get=w.store.get;
+  w.store.get=async key=>{
+    const result=await get(key);
+    if(key.startsWith('relay-retired-'))w.denied.add('qa');
+    return result;
+  };
+  await assert.rejects(w.read('qa',view.version),/403/);
+  w.store.get=get;
+  w.denied.clear();
+  assert.equal((await w.read('host')).acceptedAt,null);
+  assert.deepEqual(w.slots(),[]);
+});
+
+test('an evidence or comment change while checking withdrawal prevents an acceptance write', async () => {
+  for(const change of [
+    w=>w.issue.fields.assignee.accountId='other',
+    w=>w.issue.fields.issuelinks[0].inwardIssue.fields.status.statusCategory.key='done',
+    w=>w.comments[0].updated='2026-12-18T00:03:00Z',
+    w=>w.comments[0].body.content[1].content[0].text='Ship at 25%',
+    w=>w.comments.push({...w.comments[0],id:'202'}),
+    w=>w.comments.pop(),
+  ]){
+    const w=world();
+    await w.propose('host');
+    const view=await w.read('qa');
+    const get=w.store.get;
+    w.store.get=async key=>{
+      const result=await get(key);
+      if(key.startsWith('relay-retired-')){
+        w.store.get=get;
+        change(w);
+      }
+      return result;
+    };
+    assert.equal((await w.read('qa',view.version)).ok,false);
+    assert.deepEqual(w.slots(),[]);
+    assert.equal(w.posts,1);
+  }
+});
+
+test('a changed assignee or blocker during reservation stops the Jira comment before posting',async()=>{
+  for(const change of [
+    w=>w.issue.fields.assignee.accountId='other',
+    w=>w.issue.fields.issuelinks[0].inwardIssue.fields.status.statusCategory.key='done',
+  ]){
+    const w=world();
+    const save=w.store.set;
+    w.store.set=async(...args)=>{
+      await save(...args);
+      if(args[0].startsWith('relay-post-')){
+        w.store.set=save;
+        change(w);
+      }
+    };
+    const result=await w.propose('host');
+    assert.equal(w.posts,0);
+    assert.equal(result.ok,false);
+    assert.match(result.message,/review/i);
+    assert.equal((await w.propose('host')).indexed,true);
+    assert.equal(w.posts,1);
+  }
+});

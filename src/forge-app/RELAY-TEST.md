@@ -2,7 +2,7 @@
 
 ## Try a release decision without a microphone
 
-The installation page is titled **Context Card for Jira**. Choose **Get app**. Production 2.23.0 includes **VIVIC Relay** and **Try read-only example**. No audio setup, external API key or test comment is required.
+The installation page is titled **Context Card for Jira**. Choose **Get app**. Production 2.26.0 includes **VIVIC Relay** and **Try read-only example**. No audio setup, external API key or test comment is required.
 
 1. In a Jira project open **VIVIC Relay** and choose a work item or enter its key and press **Open**. For a new project, see [Starting with an empty project](INSTALL.md#starting-with-an-empty-project). Alternatively open **VIVIC Relay meeting** under **More actions** on an issue. On narrow screens, look under **More** in the project navigation. Check the issue key before continuing.
 2. Select **Try read-only example**. The two example statements are scripted. Jira supplies the visible issue status, assignment and blockers. The first proposal covers Android and iOS at 25%.
@@ -18,6 +18,8 @@ For a real proposal, enter your own text in a new meeting. Post only on an autho
 After eight seconds waiting for the initial Jira connection or work item list, **Retry connection** becomes available. You can leave the page open for the original result. Once in a meeting, a stalled read expires after 15 seconds. Refresh the evidence or check the proposal again. Posting and acceptance still wait for their original responses. Never repeat a write just because a read timed out.
 
 ## One-person verification
+
+On the demo site we entered a 25% sandbox proposal in the issue action and corrected it to 5% with a 1% error limit. Only the correction was posted. The visible comment count went from one to two. The meeting read back the new comment. After the 2.26.0 upgrade, opening the same key from the project page returned the same ID and wording. Two additional typed turns there produced a corrected preview without a second post. The assignee was an application account, so this exercise stops before personal acceptance.
 
 Production 2.23.0 on the demo site passed step 1 from both entries with one visible Jira comment before and after the exercise. Both entries returned the same proposal ID in step 2. The issue panel showed the same wording as Jira and no acceptance button for an unassigned work item. An independent installation and acceptance by a second person still need verification.
 

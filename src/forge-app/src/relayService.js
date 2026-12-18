@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import { issueEvidence, planText, reviewPlan } from './core/relay.js';
 import { paragraph, text } from './jira/cardToAdf.js';
 import { resolveIssueKey, resolveProjectKey } from './core/issue.js';
@@ -70,6 +71,12 @@ export async function relayReview(client, key, input, publish = false, store = n
         {...createOnly,ttl:{unit:'MINUTES',value:2}});
     } catch {
       return {ok:false,kind:'unreserved',message:'Could not reserve this version. Another post may be in progress. Check Jira comments before retrying in two minutes.'};
+    }
+    // The reservation serializes Relay callers, not Jira edits. Check the
+    // reviewed facts again before issuing the irreversible comment request.
+    const current=await readSource(client,key);
+    if(current?.sourceId!==sourceId){
+      return {ok:false,message:'Jira changed while reserving this proposal. No comment was posted. Review the latest evidence.'};
     }
   }
   let commentId;
@@ -168,6 +175,15 @@ async function resolveHandoff(client,store,key,actor,expected,withdrawing) {
   if(expected!==null){
     if(!canAccept || expected!==version)return unavailable;
     if(await store.get(retired))return withdrawn;
+    // The receipt and withdrawal lookups can outlive Jira access or the
+    // proposal itself. Recheck as the assignee before creating the durable
+    // acceptance. A failed readback alone would leave a hidden acceptance.
+    const fresh=await client.latestComment(key);
+    if(!fresh?.id || String(fresh.id)!==id || fresh.author?.accountId!==latest.author.accountId ||
+       fresh.created!==latest.created || fresh.updated!==latest.updated ||
+       !isDeepStrictEqual(fresh.body,latest.body))return unavailable;
+    const before=await readSource(client,key);
+    if(before?.sourceId!==sourceId)return changed(before);
     try {
       await store.set(slot,{at:new Date().toISOString()},createOnly);
     }catch(error){

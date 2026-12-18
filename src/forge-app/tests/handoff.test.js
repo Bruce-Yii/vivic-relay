@@ -527,3 +527,39 @@ test('an outdated receipt offers withdrawal only, never acceptance',async()=>{
   assert.match(state.notice,/withdrawn/);
   assert.deepEqual(calls,['readHandoff','withdrawHandoff']);
 });
+
+test('refresh restores only a newly verified withdrawal for the same outdated comment',async()=>{
+  const token={version:'withdraw-v1',commentId:'88',stale:true,canWithdraw:true};
+  const stale=()=>({ok:false,kind:'recheck',message:'Outdated',evidence:{key:'QA-1'},
+    sourceId:'snapshot',retirement:{...token}});
+  for(const [result,restore] of [
+    [stale(),true],
+    [{...stale(),retirement:{...token,version:'other'}},false],
+    [{...stale(),retirement:{...token,commentId:'89'}},false],
+    [{...stale(),retirement:{...token,canWithdraw:false}},false],
+    [{...stale(),sourceId:'new'},false],
+    [{ok:false},false],
+    [{...stale(),ok:true,canAccept:true,plan:'Different plan'},false]
+  ]){
+    let state,finish;
+    const calls=[];
+    const room=makeRoom(async name=>{
+      calls.push(name);
+      if(calls.length===1)return stale();
+      return new Promise(resolve=>finish=resolve);
+    },s=>state=s,()=>{});
+    await room.checkHandoff();
+    const old=state.retirement;
+    const pending=room.refresh();
+    assert.equal(state.retirement,null);
+    await room.withdraw(old);
+    finish(result);
+    await pending;
+    assert.deepEqual(calls,['readHandoff','readHandoff']);
+    assert.equal(state.handoff,null);
+    assert.deepEqual(state.retirement,restore?token:null);
+    assert.notEqual(state.retirement,old);
+    await room.withdraw(old);
+    assert.equal(calls.length,2);
+  }
+});
