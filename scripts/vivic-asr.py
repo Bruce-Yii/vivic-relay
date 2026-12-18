@@ -14,7 +14,7 @@ import websockets
 from faster_whisper import WhisperModel
 from faster_whisper.vad import get_speech_timestamps, VadOptions
 from overlap_stop import overlap_stop, affirmative_kind, possible_mixture, late_mixture, isolated_ack
-from short_turn import decode_turn, trim_unconfirmed, TurnPreview
+from short_turn import buffered_onset, decode_turn, trim_unconfirmed, TurnPreview
 
 root = Path(__file__).resolve().parents[1] / "work"
 revision = "vivic-live" if os.getenv("RELAY_VIVIC_BASELINE") == "1" else "ae2f295f2"
@@ -96,6 +96,7 @@ async def recognize(ws, preview):
     seq = total = checked = 0
     vad_cost = vad_calls = 0
     onset = None
+    recover_tail = False
     probed = False
     fallback = None
     # A speculative Whisper pass shares the same worker as final decoding.
@@ -119,6 +120,12 @@ async def recognize(ws, preview):
         pcm.extend(msg)
         total += len(msg)
         frame = np.frombuffer(msg, "<i2").astype(np.float32) / 32768
+        if recover_tail:
+            # Include the first incoming frame so it can corroborate a
+            # speaker whose first frame was already buffered by VAD.
+            if len(msg)==640:
+                onset = buffered_onset(pcm, total)
+            recover_tail = False
         if onset is None and len(frame) and np.mean(frame * frame) > 0.0001:
             onset = total - len(msg)
         if threads>1 and short_model is not None and onset is not None and not detected_ack and not control:
@@ -232,7 +239,8 @@ async def recognize(ws, preview):
             continue
         span = spans[0]
         end = span["end"]
-        if end + 3200 > len(audio):
+        open_span = end + 3200 > len(audio)
+        if open_span:
             if len(audio) < 16000 * 20:
                 # Start computing during the last part of the silence guard.
                 # A continuation can still move either boundary. Do not send
@@ -283,7 +291,11 @@ async def recognize(ws, preview):
         fallback, control = None, ""
         if english:english.cancel()
         english=None
-        onset, probed = None, False
+        # Only a completed VAD boundary starts a new short-turn clock.
+        # A forced cut in a long monologue is not a speaker change.
+        onset = None
+        recover_tail = not open_span
+        probed = False
         seq += 1
 
 

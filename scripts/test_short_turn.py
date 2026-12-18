@@ -1,10 +1,33 @@
 import unittest
 from unittest.mock import Mock
 import numpy as np
-from short_turn import decode_turn, trim_unconfirmed, TurnPreview
+from short_turn import buffered_onset, decode_turn, trim_unconfirmed, TurnPreview
 
 
 class ShortTurnTest(unittest.TestCase):
+    def test_buffered_voice_keeps_the_original_frame_clock(self):
+        voice = np.full(320, 1800, dtype='<i2').tobytes()
+        for fragment in (0, 2, 256, 638):
+            tail = voice[:fragment] + bytes(3*640) + voice + voice + bytes(640)
+            self.assertEqual(buffered_onset(tail, 8000*32), 7940*32)
+
+    def test_boundary_fragment_and_quiet_tail_do_not_start_a_probe(self):
+        quiet = np.full(320, 320, dtype='<i2').tobytes()
+        fragment = np.full(319, 20000, dtype='<i2').tobytes()
+        for tail in (b'', fragment, fragment + quiet, quiet * 12):
+            self.assertIsNone(buffered_onset(tail, 4000*32))
+
+    def test_partial_last_frame_is_not_an_early_trigger(self):
+        speech = np.full(320, 2400, dtype='<i2').tobytes()
+        self.assertIsNone(buffered_onset(bytes(1920) + speech + speech[:320], 2880))
+        self.assertEqual(buffered_onset(bytes(1920) + speech*2, 3200), 1920)
+
+    def test_previous_voice_and_click_do_not_steal_a_later_onset(self):
+        loud = np.full(320, 2400, dtype='<i2').tobytes()
+        tail = loud*2 + bytes(1920) + loud + bytes(1920)
+        self.assertIsNone(buffered_onset(tail, len(tail)))
+        self.assertEqual(buffered_onset(tail + loud*2, len(tail)+1280), len(tail))
+
     def test_short_probe_survives_empty_vad_scans_across_silence_boundary(self):
         for age in (20, 480, 540, 640, 800, 1000, 1180):
             with self.subTest(age=age):

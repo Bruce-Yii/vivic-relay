@@ -2,6 +2,28 @@
 import asyncio
 import re
 from time import perf_counter
+import numpy as np
+
+
+def buffered_onset(pcm, total):
+    """Recover a new speaker in the PCM16 tail of a completed VAD turn.
+
+    Return a byte position on the original 20 ms input clock. A VAD cut
+    may split a frame. Do not include any samples owned by the prior turn.
+    """
+    frame_bytes = 640
+    first = total - len(pcm)
+    start = (-first) % frame_bytes
+    count = (len(pcm) - start) // frame_bytes
+    if count <= 0:
+        return None
+    frames = np.frombuffer(pcm, '<i2', count=count*320, offset=start).reshape(count,320)
+    samples = frames.astype(np.float32) / 32768
+    # Require 60 ms of separation and two voiced frames. Ignore residual
+    # sound at the cut and isolated clicks in an otherwise quiet tail.
+    hot = np.mean(samples * samples, axis=1) > .0001
+    hits = np.flatnonzero(~hot[:-4] & ~hot[1:-3] & ~hot[2:-2] & hot[3:-1] & hot[4:]) + 3
+    return first + start + int(hits[0])*frame_bytes if hits.size else None
 
 
 def trim_unconfirmed(buffer_bytes, total_bytes, onset_bytes):
