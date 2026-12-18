@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {registerHooks} from 'node:module';
 import {setTimeout as sleep} from 'node:timers/promises';
-import {setup,deskOnsetMs,deskMetrics,checkResume} from './desk-fixture.mjs';
+import {setup,deskOnsetMs,deskMetrics,checkResume,stopPlayback} from './desk-fixture.mjs';
 
 const pairs=Number(process.argv[2]);
 const strict=process.argv.includes('--strict');
@@ -119,7 +119,7 @@ for(const [i,at] of onsets.entries()){
   if(reasons.length)errors.push({i,reasons});
   const elapsed=e=>e?Math.round(e.ms-at):null;
   const cancelled=after.find(e=>e.type==='audio-cancelled');
-  results.push({i,expected:i<pairs?'stop':'ack',cancelMs:cancelled?cancelled.ms-at:null,reasons});
+  results.push({i,expected:i<pairs?'stop':'ack',cancelMs:cancelled?cancelled.ms-at:null,audio,reasons});
   console.log(JSON.stringify({i,offsetMs:offsets[i],expected:i<pairs?'stop':'ack',
     pauseMs:elapsed(after.find(e=>e.type==='audio-paused')),
     resumeMs:elapsed(after.find(e=>e.type==='audio-resumed')),
@@ -128,6 +128,7 @@ for(const [i,at] of onsets.entries()){
     stopMs:elapsed(stops[0]),events:events.map(e=>[e.type,elapsed(e)]),reasons}));
 }
 const metrics=deskMetrics(results,pairs);
+console.log('Stop playback',JSON.stringify(stopPlayback(results)));
 console.log('Virtual desk',JSON.stringify(metrics));
 assert.deepEqual(errors,[]);
 if(strict)assert.ok(metrics.pass,'Virtual desk latency exceeded the target');

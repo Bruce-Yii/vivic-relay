@@ -76,6 +76,48 @@ class PrefixTest(unittest.TestCase):
             r.run.return_value=vote(.4)
             self.assertFalse(review.isolated_ack(signal))
 
+    def test_fast_path_needs_three_models_on_each_prefix(self):
+        # guard, paired, residual, affirmative, earlier residual/paired/affirmative
+        votes=[.3,.9,.99,.95,.99,.8,.8]
+        x=np.linspace(-.3,.3,12800,dtype='float32')
+        with patch.object(worker,'features',return_value=None) as features,patch.object(
+                worker,'probability',side_effect=votes):
+            self.assertTrue(worker.mixed_prefix(x,480)&worker.EARLY_CONSENSUS)
+            prefix=features.call_args.args[0][0]
+            np.testing.assert_array_equal(prefix[:6400],x[-7680:-1280])
+            self.assertFalse(prefix[6400:].any())
+        for i in range(1,len(votes)):
+            partial=votes.copy()
+            partial[i]=.5
+            with self.subTest(i=i),patch.object(worker,'probability',side_effect=partial):
+                self.assertFalse(worker.mixed_prefix(x,480)&worker.EARLY_CONSENSUS)
+
+    def test_early_quorum_only_applies_at_480_ms(self):
+        fast=worker.EARLY_CONSENSUS
+        self.assertEqual(replay([fast],np.full(16000,2400))[0],[480])
+        self.assertEqual(replay([0,fast,0,0,0],np.full(16000,2400))[0],[])
+
+    def test_resume_veto_requires_both_prefixes_and_independent_evidence(self):
+        audio=np.zeros(12800,dtype='float32')
+        for votes,expected in [
+            ([.59],False),
+            ([.81,.8,.60],False),
+            ([.8,.4,.3,.85,.45,.45],False),
+            ([.8,.4,.3,.85,.7],True),
+            ([.9,.3,.7,.9],True)]:
+            with self.subTest(votes=votes),patch.object(worker,'probability',side_effect=votes):
+                self.assertEqual(worker.uncertain_overlap(audio),expected)
+
+    def test_veto_cannot_issue_a_stop_and_resets_at_a_new_onset(self):
+        x=np.full(12800,2000,dtype='<i2')
+        pcm=np.concatenate([x,np.zeros(8000,dtype='<i2'),x]).tobytes()
+        warnings=[]
+        with patch.object(worker,'mixed_prefix',return_value=0),patch.object(
+             worker,'score',return_value=0),patch.object(worker,'uncertain_overlap',return_value=True):
+            self.assertEqual(list(worker.detect(io.BytesIO(pcm),
+                lambda start,end:warnings.append((start,end)))),[])
+        self.assertEqual(warnings,[(0,560),(1300,1860)])
+
     def test_silence_never_probed(self):
         self.assertEqual(replay([],np.zeros(32000)), ([],[]))
 

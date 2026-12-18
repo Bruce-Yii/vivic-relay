@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {setup,deskOnsetMs,deskMetrics,checkResume} from './desk-fixture.mjs';
+import {setup,deskOnsetMs,deskMetrics,checkResume,stopPlayback} from './desk-fixture.mjs';
 import {setImmediate as flush} from 'node:timers/promises';
 
 test('virtual desk rejects slow cancellations even if all controls are correct',()=>{
@@ -423,4 +423,13 @@ test('an explicit pause updates a speculative hold and expires even on mute',asy
   assert.equal(f.ui('stopReply').disabled,true);
   f.receive({paused:false});
   assert.deepEqual(f.actions,['start','stop']);
+});
+
+test('report a false resume even if followed by cancellation and keep holds as misses',()=>{
+  const rows=['paused','resumed','playing','cancelled','resumed'].map((phase,i)=>({
+    i,expected:i===4?'ack':'stop',audio:['audio-playing','audio-'+phase],
+    reasons:i<3?['missed stop']:[]
+  }));
+  rows[1].audio.push('audio-cancelled');
+  assert.deepEqual(stopPlayback(rows),{trials:4,resumed:[1],held:[0],other:[2]});
 });

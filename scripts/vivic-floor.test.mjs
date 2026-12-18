@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {likelyReply,shouldRevise,delayedAck,overlapControl,stopEvidence,keywordStart} from './vivic-floor.mjs';
+import {likelyReply,shouldRevise,delayedAck,overlapControl,stopEvidence,keywordStart,guardedAck} from './vivic-floor.mjs';
 
 test('readback templates do not become corrections, but explicit takeovers still win',()=>{
   assert.ok(likelyReply('This issue is assigned to an application account. Assign a person and review the new version before handing off.','owner'));
@@ -68,4 +68,15 @@ test('two detectors agree on one stop without hiding the next speaker',()=>{
   assert.equal(s.record('overlap',1800,1900),false);
   for(let i=0;i<100;i++)s.record('keyword',2000+i*1000);
   assert.equal(s.hits.length,32);
+});
+
+test('a possible overlap only vetoes acknowledgments in this speech interval',()=>{
+  const span={start:5000,end:5560};
+  assert.ok(guardedAck(span,4200,5000,5640));
+  assert.ok(guardedAck(span,4200,5450,6020));
+  for(const args of [[null,4200,5000,5660],[span,5010,5000,5550],
+    [span,4200,5800,6000],[span,4200,4300,4800],[span,4200,5300,7000],
+    [span,4200,5500,5500],[span,4200,NaN,6000],[{start:5000,end:5400},4200,5000,5560]]){
+    assert.equal(guardedAck(...args),false);
+  }
 });

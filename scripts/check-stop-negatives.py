@@ -79,6 +79,38 @@ def controls():
         raise ValueError('Expected 620 trials including 14 synthesized phrases and 6 replies')
     return cases
 
+def check_early_pairs():
+    """Isolate the 400/480 ms path on a second pairing of familiar speakers."""
+    from unittest.mock import patch
+    import stop_score
+    original=stop_score.mixed_prefix
+
+    def early_only(buf,age):
+        if age!=480:return 0
+        return original(buf,age) & stop_score.EARLY_CONSENSUS
+
+    alarms=[]
+    count=0
+    with zipfile.ZipFile(root/'work/mini_speech_commands.zip') as archive, \
+            patch.object(stop_score,'score',lambda _:0), \
+            patch.object(stop_score,'mixed_prefix',early_only):
+        partners=list(words(archive,'yes'))
+        for j,label in enumerate(('left','no','up','right','down','go')):
+            for i,x in enumerate(words(archive,label)):
+                # Rotate partners and vary the lead from simultaneous to 250 ms.
+                y=partners[(i+17+j*7)%len(partners)]
+                audio=np.zeros(32000)
+                start=6400-((i+j)%6)*800
+                audio[start:start+len(y)]+=y
+                audio[6400:6400+len(x)]+=x
+                pcm=(audio.clip(-1,1)*32767).astype('<i2').tobytes()
+                count+=1
+                if list(detect(io.BytesIO(pcm))):alarms.append((label,i))
+    if count!=453:raise ValueError('Expected 453 rotated pairs')
+    print('Early false stops',len(alarms),'of',count,alarms)
+    return bool(alarms)
+
+
 def check_prefix():
     """Isolate the prefix vote, including onset resets, on four frame offsets."""
     from unittest.mock import patch
@@ -111,6 +143,8 @@ def check_late_probe():
     return bool(alarms)
 
 if __name__ == '__main__':
+    if sys.argv[1:]==['--early-pairs']:
+        raise SystemExit(int(check_early_pairs()))
     if '--prefix' in sys.argv:
         raise SystemExit(int(check_prefix()))
     if '--late-probe' in sys.argv:

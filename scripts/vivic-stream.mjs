@@ -17,7 +17,7 @@ const {loadConfig}=await import(`../work/vivic-live/${revision}/src/config.ts`);
 const {RealtimeSession}=await import(`../work/vivic-live/${revision}/src/session.ts`);
 const {LocalStreamingAsr}=await import(`../work/vivic-live/${revision}/src/providers/localSpeech.ts`);
 const fastControl=revision==='vivic-live'?null:(await import(`../work/vivic-live/${revision}/src/controls.ts`)).classifyFastControl;
-import {likelyReply,shouldRevise,delayedAck,overlapControl,stopEvidence,keywordStart} from './vivic-floor.mjs';
+import {likelyReply,shouldRevise,delayedAck,overlapControl,stopEvidence,keywordStart,guardedAck} from './vivic-floor.mjs';
 import {makeRoom} from '../src/forge-app/src/live/room.js';
 import {readMeeting} from '../src/forge-app/src/core/meeting.js';
 
@@ -77,7 +77,7 @@ if(process.platform==='win32' && asr.pid && asrThreads>1){
 }
 let session;
 const keyword=desktop||process.argv.includes('--check-stop')?
-  spawn('python',['-u','scripts/stop_score.py'],{cwd:root,stdio:['pipe','pipe','inherit'],windowsHide:true}):null;
+  spawn('python',['-u','scripts/stop_score.py',...(desktop?['--guard-resume']:[])],{cwd:root,stdio:['pipe','pipe','inherit'],windowsHide:true}):null;
 keyword?.stdin.on('error',()=>console.error('Fast stop offline. Transcript controls remain available.'));
 const stop=()=>{desk?.end('Input stopped');capture?.kill();keyword?.kill();session?.close();asr.kill();silence.close();};
 process.once('SIGINT',()=>{stop();process.exit(130);});
@@ -101,6 +101,7 @@ try{
   const rows=[],events=[],errors=[],requests=[];
   let finalStart=0,finalEnd=0,stopAt=0;
   const stops=stopEvidence();
+  let uncertain=null;
   const superseded=()=>finalEnd>0 && finalEnd<stopAt;
   const room=makeRoom(async action=>{
     assert.equal(action,'meetingEvidence');
@@ -134,12 +135,21 @@ try{
       sender.send('stop');
     };
     createInterface({input:keyword.stdout}).on('line',line=>{
+      const hold=/^hold (\d+) (\d+)$/.exec(line);
+      if(hold){
+        const start=Number(hold[1]),end=Number(hold[2]);
+        if(pendingReply && start>=questionAt && end<=sent/32 && end-start===560)
+          uncertain={start,end};
+        return;
+      }
       const at=Number(line);
+      if(!Number.isFinite(at))return;
       detected(at,'keyword',keywordStart(at,keywordFrames));
     });
     lines.on('line',line=>{
       const ack=line.match(/^quiet-ack (\d+) (\d+)$/);
       if(ack && desktop && pendingReply && !interrupted && !paused && !fastStop &&
+         !guardedAck(uncertain,questionAt,Number(ack[2]),Number(ack[1])) &&
          Number(ack[2])>questionAt && sent/32>=Number(ack[1]) && sent/32-Number(ack[1])<=120 &&
          elapsed()<replyUntil){
         desk.notify({softResume:true,throughMs:Number(ack[1])});
@@ -219,8 +229,12 @@ try{
         row.playback='stop';
         e={...e,data:{...e.data,playback:'stop'}};
       }
+      const holdAck=desktop && row.kind==='ack' && !fastStop && !audioStop &&
+        guardedAck(uncertain,questionAt,finalStart,finalEnd);
       if(desktop){
-        if(row.kind==='ack'&&!fastStop&&!audioStop)desk.notify({resume:true,throughMs:finalEnd});
+        if(holdAck){
+          if(timing)console.error('Automatic resume withheld',finalStart,finalEnd);
+        }else if(row.kind==='ack'&&!fastStop&&!audioStop)desk.notify({resume:true,throughMs:finalEnd});
         else{
           paused=false;
           if(state.query?.index!==state.turns[0]?.index)generation++;
@@ -239,7 +253,7 @@ try{
       rows.push(row);
       if(timing)console.error('Timing',Date.now(),'final',row.kind,row.topic??'-',sent/32);
       if(!stdin)console.error(JSON.stringify(row));
-      if(desktop)desk.notify({text:row.text,label:playbackControl?'Stop detected · Check transcript':
+      if(desktop)desk.notify({text:row.text,label:holdAck?'Possible overlap · Check transcript':playbackControl?'Stop detected · Check transcript':
         state.query?.index===state.turns[0]?.index?'Jira · '+row.topic:row.kind});
       if(stdin&&!mic&&!desktop)process.stdout.write(JSON.stringify(e)+'\n');
     }

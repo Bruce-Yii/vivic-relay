@@ -44,6 +44,18 @@ def score(samples):
             if confirmed>.995 and full>.95 and partial>.95:return 1.
     return ordinary
 
+EARLY_CONSENSUS = 8
+
+
+def earlier_prefix_matches(window):
+    """Recheck the same onset without the last 80 ms, never a shifted word."""
+    prefix=window.copy()
+    prefix[400*16:]=0
+    x=features(prefix[None])
+    return (probability(residual,x)>.98 and probability(paired,x)>.60
+            and probability(affirmative,x)>.60)
+
+
 def mixed_prefix(buf,age):
     # Keep corroboration paths separate so a changing majority cannot count
     # as two consecutive confirmations. Only samples already heard are used.
@@ -55,11 +67,32 @@ def mixed_prefix(buf,age):
     votes=int(g>.90 and p>.90)
     if max(g,p)<=.50:return votes
     r=probability(residual,x)
-    if r>.98:votes|=2
+    if r>.98:
+        votes|=2
+        if (age==480 and p>.80 and probability(affirmative,x)>.90
+                and earlier_prefix_matches(window)):
+            votes|=EARLY_CONSENSUS
     if r>.80 and g>.50 and p>.90 and probability(affirmative,x)>.90:votes|=4
     return votes
 
-def detect(stream):
+def uncertain_overlap(buf):
+    """Veto automatic resume only. Never emit a stop from this lower-confidence path."""
+    # Check the first two prefixes before the earliest 640 ms soft release.
+    # A single strong window or two different speakers in adjacent turns
+    # must not create a vote. Both crops have exactly the same onset.
+    prefix = np.zeros(12800,dtype='float32')
+    corroborated = False
+    for age in (480,560):
+        prefix[:age*16] = buf[-560*16:][:age*16]
+        x = features(prefix[None])
+        if probability(residual,x) <= .60:
+            return False
+        if not corroborated:
+            corroborated = probability(paired,x) > .60 or probability(guard,x) > .60
+    return corroborated
+
+
+def detect(stream, on_uncertain=None):
     buf=np.zeros(12800,dtype='float32')
     hit=0
     lock=0
@@ -86,8 +119,10 @@ def detect(stream):
         confirmed=False
         if age in (480,560,640,720,800):
             current=mixed_prefix(buf,age)
-            confirmed=bool(previous & current)
+            confirmed=bool(previous & current) or (age==480 and bool(current & EARLY_CONSENSUS))
             previous=current
+        if on_uncertain and age==560 and not confirmed and uncertain_overlap(buf):
+            on_uncertain(onset,clock)
         conf=score(buf)
         hit=((hit<<1)|int(conf>.90)) & 1023
         if confirmed or hit.bit_count()>=3:
@@ -98,5 +133,8 @@ def detect(stream):
 if __name__=='__main__':
     import sys
     print('ready',flush=True)
-    for timestamp in detect(sys.stdin.buffer):print(timestamp,flush=True)
+    def hold(start,end):
+        print('hold',start,end,flush=True)
+    for timestamp in detect(sys.stdin.buffer,hold if '--guard-resume' in sys.argv else None):
+        print(timestamp,flush=True)
 

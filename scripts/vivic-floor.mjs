@@ -65,3 +65,12 @@ export function stopEvidence(){
     return !hits.some((t,i)=>t>=start&&starts[i]<=at);
   }};
 }
+
+// Uncertain audio is never a playback command. It only prevents an automatic
+// acknowledgment release for the same short utterance and current question.
+export function guardedAck(span,questionAt,start,end){
+  if(!span || ![span.start,span.end,questionAt,start,end].every(Number.isFinite))return false;
+  return span.start>=questionAt && span.end-span.start===560 &&
+    start>=0 && start<end && start<=span.end && end>=span.start &&
+    end<=span.start+1600;
+}

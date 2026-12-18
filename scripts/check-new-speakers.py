@@ -62,7 +62,7 @@ def equal_rms_pair(x, y):
     return a * gain, b * gain
 
 
-def cases(*, negatives=False, equal_rms=False, audit=False):
+def cases(*, negatives=False, equal_rms=False, audit=False, remaining_yes=False):
     with ARCHIVE.open('rb') as source:
         if hashlib.file_digest(source, 'sha256').hexdigest() != SHA:
             raise ValueError('Unexpected Speech Commands test archive')
@@ -72,7 +72,7 @@ def cases(*, negatives=False, equal_rms=False, audit=False):
             if name.startswith('mini_speech_commands/') and name.endswith('.wav'):
                 seen.add(identify(name))
                 fingerprints.add(load(mini.read(name))[1])
-    labels = ('stop','yes',*COMPETING) if negatives else ('stop','yes')
+    labels = ('stop','yes',*COMPETING) if negatives or remaining_yes else ('stop','yes')
     candidates = {label: {} for label in labels}
     with tarfile.open(ARCHIVE, 'r|gz') as source:
         for member in source:
@@ -106,10 +106,15 @@ def cases(*, negatives=False, equal_rms=False, audit=False):
     answers = list(take('yes', 'stop'))
     if audit:
         audit_endings(targets, answers)
-    if negatives:
+    if negatives or remaining_yes:
         # Consume the positive cohort first so no speaker is shared.
         answers = list(take('yes', 'stop',len(COMPETING)))
         targets = [next(take(label, 'yes', 1)) for label in COMPETING]
+    if remaining_yes:
+        count=len(candidates['yes'].keys()-seen)
+        if count<1:
+            raise ValueError('No independent affirmative speakers')
+        return list(take('yes','stop',count))
     mixed, controls = [], []
     for i, (x, y) in enumerate(zip(targets, answers, strict=True)):
         if equal_rms:
@@ -173,7 +178,43 @@ def check_ack_release():
     return bool(alarms)
 
 
+def check_resume_guard():
+    """Isolate the veto from true Stop actions, across four PCM alignments."""
+    from unittest.mock import patch
+    import stop_score
+    controls = runpy.run_path(str(Path(__file__).with_name('check-stop-negatives.py')))
+    with zipfile.ZipFile(WORK/'mini_speech_commands.zip') as archive:
+        mini = list(controls['words'](archive,'yes'))
+    if len(mini)!=75:
+        raise ValueError('Unexpected validation speaker count')
+    external = cases(negatives=True)[len(COMPETING):]
+    # These sets use distinct speakers. Repeated alignments are not new voices.
+    groups = [('Mini validation',mini),('External regression',cases()[PAIRS:]),
+              ('Competing-word controls',external),
+              ('Remaining external',cases(remaining_yes=True))]
+    failed=False
+    with patch.object(stop_score,'score',lambda _:0), patch.object(stop_score,'mixed_prefix',lambda *_:0):
+        for label,clips in groups:
+            flagged=[]
+            for i,x in enumerate(clips):
+                for shift in (0,40,80,120):
+                    pcm=(np.pad(x,(6400+shift,12800)).clip(-1,1)*32767).astype('<i2')
+                    warnings=[]
+                    hits=list(stop_score.detect(io.BytesIO(pcm.tobytes()),
+                        lambda start,end:warnings.append((start,end))))
+                    if hits:
+                        raise AssertionError('A veto became a command')
+                    if warnings:
+                        flagged.append((i,shift))
+            print(label,'isolated Yes vetoes',len(flagged),'of',4*len(clips),
+                  'across',len(clips),'speakers',flagged,flush=True)
+            failed |= bool(flagged)
+    return failed
+
+
 if __name__ == '__main__':
+    if sys.argv[1:]==['--guard-resume']:
+        raise SystemExit(int(check_resume_guard()))
     if sys.argv[1:]==['--ack-release']:
         raise SystemExit(int(check_ack_release()))
     if '--negatives' in sys.argv:

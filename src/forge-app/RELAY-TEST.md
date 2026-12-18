@@ -19,6 +19,8 @@ After eight seconds waiting for the initial Jira connection or work item list, *
 
 ## One-person verification
 
+Production 2.23.0 on the demo site passed step 1 from both entries with one visible Jira comment before and after the exercise. Both entries returned the same proposal ID in step 2. The issue panel showed the same wording as Jira and no acceptance button for an unassigned work item. An independent installation and acceptance by a second person still need verification.
+
 1. Note the current comment count on an open test issue with a blocking link. Run the read-only steps above from **VIVIC Relay** in project navigation and again from **More actions** on the same issue. Compare the blocker key with Jira. Exit the example and verify the comment count is unchanged.
 2. **Read an existing proposal.** In an empty meeting, choose **Check latest handoff**. If one is available, compare the comment ID and wording with Jira. Skip step 3. If none is available and you only have read access, stop here. The read-only exercise above is complete.
 3. **Optional write test.** Use a disposable, unassigned issue where you are authorized to add a comment. Check the issue key and note its comment count. Exit the example before typing.

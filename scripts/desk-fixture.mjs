@@ -67,3 +67,15 @@ export function checkResume(events,onsetMs,endMs){
      throughMs<=onsetMs||throughMs>inputMs||inputMs>endMs)return 'resume outside turn';
   return null;
 }
+
+/** Count unsafe restarts and unresolved holds separately from confirmed stops. */
+export function stopPlayback(rows){
+  const stops=rows.filter(row=>row.expected==='stop');
+  const resumed=[],held=[],other=[];
+  for(const row of stops){
+    if(row.audio.includes('audio-resumed'))resumed.push(row.i);
+    else if(row.audio.at(-1)==='audio-paused')held.push(row.i);
+    else if(row.reasons.length)other.push(row.i);
+  }
+  return {trials:stops.length,resumed,held,other};
+}
