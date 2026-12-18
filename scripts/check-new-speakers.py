@@ -108,7 +108,39 @@ def check_negatives():
     return bool(alarms or replies)
 
 
+def check_ack_release():
+    """Force a Yes transcript on equal-peak takeovers at four frame offsets."""
+    from unittest.mock import patch
+    from overlap_stop import isolated_ack
+    script=str(Path(__file__).with_name("check-stop-holdout.py"))
+    cohorts=[]
+    for flag in ('--extra','--reserved'):
+        with patch.object(sys,'argv',[script,flag,'--stream']):
+            cohorts.append(runpy.run_path(script)['stream_cases'])
+    cohorts.append(cases())
+    if [len(group) for group in cohorts]!=[30,12,48]:
+        raise ValueError("Expected the 15, 6 and 24 pair replays")
+    alarms=[]
+    eligible=0
+    for group in cohorts:
+        pairs=len(group)//2
+        for i,x in enumerate(group):
+            for shift in (0,80,160,240):
+                a=(np.pad(x,(shift,0)).clip(-1,1)*32767).astype('<i2').astype('float32')/32768
+                start=next(j for j in range(0,len(a),320) if np.mean(a[j:j+320]**2)>.0001)
+                if any(isolated_ack(a[start:start+n]) for n in range(10240,12801,320)):
+                    if i<pairs:
+                        alarms.append((pairs,i,shift))
+                    else:
+                        eligible+=1
+    print('Premature resume candidates on Stop mixtures',len(alarms),'of 180',alarms)
+    print('Isolated Yes candidates',eligible,'of 180')
+    return bool(alarms)
+
+
 if __name__ == '__main__':
+    if sys.argv[1:]==['--ack-release']:
+        raise SystemExit(int(check_ack_release()))
     if '--negatives' in sys.argv:
         if sys.argv[1:] != ['--negatives']:
             raise SystemExit('Use --negatives alone for offline negative controls')

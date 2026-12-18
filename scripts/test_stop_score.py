@@ -55,6 +55,27 @@ class PrefixTest(unittest.TestCase):
             with patch.object(worker,'probability',side_effect=scores):
                 self.assertEqual(worker.mixed_prefix(np.zeros(12800),640),expected)
 
+    def test_early_resume_requires_quiet_and_consensus(self):
+        signal=np.full(10240,.1,dtype='float32')
+        signal[-1920:]=0
+        def vote(yes):
+            return [np.log(np.array([[(1-yes)/2,(1-yes)/2,yes]]))]
+        with patch.object(review,'guard') as g,patch.object(review,'paired') as p,patch.object(
+                review,'affirmative') as a,patch.object(review,'residual') as r:
+            g.run.return_value=p.run.return_value=vote(.92)
+            a.run.return_value=r.run.return_value=vote(.60)
+            self.assertTrue(review.isolated_ack(signal))
+            self.assertFalse(review.isolated_ack(signal[:-1]))
+            self.assertFalse(review.isolated_ack(np.pad(signal,(0,2561))))
+            signal[-1920:-1600]=.1
+            self.assertFalse(review.isolated_ack(signal))
+            signal[-1920:]=0
+            g.run.return_value=vote(.65)
+            self.assertFalse(review.isolated_ack(signal))
+            g.run.return_value=vote(.92)
+            r.run.return_value=vote(.4)
+            self.assertFalse(review.isolated_ack(signal))
+
     def test_silence_never_probed(self):
         self.assertEqual(replay([],np.zeros(32000)), ([],[]))
 

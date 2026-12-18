@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {registerHooks} from 'node:module';
 import {setTimeout as sleep} from 'node:timers/promises';
-import {setup} from './desk-fixture.mjs';
+import {setup,deskOnsetMs} from './desk-fixture.mjs';
 
 const pairs=Number(process.argv[2]);
 assert.ok(Number.isInteger(pairs) && pairs>0 && pairs<=30);
@@ -21,7 +21,7 @@ const lead=4000;
 const question=wav.subarray(offset,offset+lead*rate);
 assert.equal(question.length,lead*rate);
 const duration=lead+3000;
-const onsets=[],log=[];
+const onsets=[],offsets=[],log=[];
 let start;
 function record(type){log.push({type,ms:performance.now()-start});}
 let outbound;
@@ -34,13 +34,16 @@ await desk.ui('start').onclick();
 async function* frames(){
   start=performance.now();
   for(let i=0;i<2*pairs;i++){
-    const data=Buffer.concat([question,pcm.subarray(i*3000*rate,(i+1)*3000*rate)]);
+    const clip=pcm.subarray(i*3000*rate,(i+1)*3000*rate);
+    const offsetMs=deskOnsetMs(clip,i>=pairs);
+    offsets.push(offsetMs);
+    const data=Buffer.concat([question,clip]);
     for(let pos=0;pos<data.length;pos+=640){
       const wait=start+i*duration+pos/rate-performance.now();
       if(wait>0)await sleep(wait);
-      // The mixer inserts the trimmed Stop (or the isolated Yes) at 400 ms.
-      // Keep full precision until reporting to avoid hiding an early event.
-      if(pos===(lead+400)*rate)onsets.push(performance.now()-start);
+      // Timestamp the frame carrying the onset, including its in-frame offset.
+      const delta=lead+offsetMs-pos/rate;
+      if(delta>=0 && delta<20)onsets.push(performance.now()-start+delta);
       outbound=undefined;
       desk.frame(new Int16Array(data.buffer.slice(data.byteOffset+pos,data.byteOffset+pos+640)));
       assert.equal(outbound?.length,640);
@@ -94,8 +97,9 @@ for(const [i,at] of onsets.entries()){
     !['audio-playing','audio-resumed'].includes(audio.at(-1)))reasons.push('false interruption');
   if(reasons.length)errors.push({i,reasons});
   const elapsed=e=>e?Math.round(e.ms-at):null;
-  console.log(JSON.stringify({i,expected:i<pairs?'stop':'ack',
+  console.log(JSON.stringify({i,offsetMs:offsets[i],expected:i<pairs?'stop':'ack',
     pauseMs:elapsed(after.find(e=>e.type==='audio-paused')),
+    resumeMs:elapsed(after.find(e=>e.type==='audio-resumed')),
     cancelMs:elapsed(after.find(e=>e.type==='audio-cancelled')),
     stopMs:elapsed(stops[0]),events:events.map(e=>[e.type,elapsed(e)]),reasons}));
 }

@@ -29,6 +29,14 @@
    If the page stays on loading bars, open the issue action in step 1 and retry
    the project page later. Record the two outcomes separately.
 
+**Testing alone?** Follow [one-person verification](RELAY-TEST.md#one-person-verification).
+You can finish the installation check without a second account or a Jira write.
+Record the two entry points and unchanged comment count. A readback only
+confirms what was posted. For [live acceptance](RELAY-TEST.md#two-person-handoff),
+assign the issue to a different person **before** posting. Both people must
+be able to see the same issue and blocking links. Assigning someone after
+the post changes the evidence and requires a new review.
+
 See the [full meeting walkthrough](RELAY-TEST.md) for optional voice input and write tests.
 
 ## Verify a fresh installation

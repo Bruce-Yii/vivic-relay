@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {setup} from './desk-fixture.mjs';
+import {setup,deskOnsetMs} from './desk-fixture.mjs';
 import {setImmediate as flush} from 'node:timers/promises';
 
 test('late residual audio matches its clip but a second speaker wins',()=>{
@@ -205,4 +205,60 @@ test('changing the question discards a paused answer',async()=>{
   f.receive({clip:'person'});
   await flush();
   assert.deepEqual(f.actions,['start','stop','start']);
+});
+
+test('Stop reply discards just the current summary and leaves the microphone available',async()=>{
+  const f=setup();
+  f.ui('consent').checked=true;
+  await f.ui('start').onclick();
+  f.receive({clip:'app'});
+  await flush();
+  assert.equal(f.ui('stopReply').disabled,false);
+  f.ui('stopReply').onclick();
+  f.receive({resume:true,softResume:true});
+  await flush();
+  assert.deepEqual(f.actions,['start','stop']);
+  assert.equal(f.ui('stopReply').disabled,true);
+  assert.equal(f.stops,0);
+  assert.equal(f.track.enabled,true);
+  f.receive({clip:'person'});
+  await flush();
+  assert.deepEqual(f.actions,['start','stop','start']);
+  assert.equal(f.packets.filter(x=>String(x).startsWith('audio cancelled')).length,1);
+});
+
+test('Escape drops a pending decode or held suffix and ignores key repeats',async()=>{
+  const f=setup();
+  f.ui('consent').checked=true;
+  await f.ui('start').onclick();
+  let count=0;
+  const esc={key:'Escape',preventDefault(){count++;}};
+  f.key(esc);
+  f.receive({clip:'app'});
+  f.key(esc);
+  await flush();
+  assert.deepEqual(f.actions,[]);
+  f.receive({clip:'app'});
+  await flush();
+  f.key({...esc,repeat:true});
+  f.key({...esc,isComposing:true});
+  f.key({...esc,key:'Enter'});
+  assert.deepEqual(f.actions,['start']);
+  f.receive({paused:true});
+  f.key(esc);
+  f.receive({paused:false,resume:true});
+  await flush();
+  assert.deepEqual(f.actions,['start','stop']);
+  assert.equal(count,2);
+  assert.equal(f.ui('stopReply').disabled,true);
+});
+
+test('desk timing follows the inserted Yes, even with a partial-frame lead',()=>{
+  const pcm=Buffer.alloc(96000);
+  assert.throws(()=>deskOnsetMs(pcm,true),/must contain speech/);
+  for(const offset of [400,350,300,250,200,150]){
+    pcm.writeInt16LE(-2300,offset*32);
+    assert.equal(deskOnsetMs(pcm,true),offset);
+    assert.equal(deskOnsetMs(pcm,false),400);
+  }
 });

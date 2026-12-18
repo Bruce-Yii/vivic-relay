@@ -13,7 +13,7 @@ import numpy as np
 import websockets
 from faster_whisper import WhisperModel
 from faster_whisper.vad import get_speech_timestamps, VadOptions
-from overlap_stop import overlap_stop, affirmative_kind, possible_mixture, late_mixture
+from overlap_stop import overlap_stop, affirmative_kind, possible_mixture, late_mixture, isolated_ack
 from short_turn import decode_turn
 
 root = Path(__file__).resolve().parents[1] / "work"
@@ -158,6 +158,13 @@ async def session(ws):
             previous = partial
         if re.fullmatch(r'(?:yes|yeah)[,.!?]*',partial,re.I):
             ack_word=partial
+        if (ack_word and not ack_released and not detected_ack and not control and
+                onset is not None and 640*32<=total-onset<=800*32 and
+                (not partial or re.fullmatch(r'(?:yes|yeah)[,.!?]*',partial,re.I))):
+            a=np.frombuffer(pcm[-(total-onset):],'<i2').astype(np.float32)/32768
+            if isolated_ack(a):
+                ack_released=True
+                print('quiet-ack',total//32,onset//32,flush=True)
         # The original decoder still owns the final transcript. A quiet,
         # isolated acknowledgment can release only the desk's temporary hold.
         if (not ack_reviewed and not detected_ack and not control and
@@ -175,7 +182,7 @@ async def session(ws):
             if ack_word and kind=='mixed' and await asyncio.to_thread(overlap_stop,ack_word,sample):
                 detected_ack=True
                 print('overlap-stop',total//32,onset//32,flush=True)
-            elif ack_word and kind=='solo' and (not partial or re.fullmatch(r'(?:yes|yeah)[,.!?]*',partial,re.I)):
+            elif not ack_released and ack_word and kind=='solo' and (not partial or re.fullmatch(r'(?:yes|yeah)[,.!?]*',partial,re.I)):
                 ack_released=True
                 print('quiet-ack',total//32,onset//32,flush=True)
         if not detected_ack and not checked_ack and onset is not None and total-onset>=1000*32 and ack_word:

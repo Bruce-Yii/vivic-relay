@@ -45,6 +45,25 @@ affirmative=load(Path(__file__).with_name('affirmative.onnx'))
 guard=load(Path(__file__).with_name('paired-guard.onnx'))
 paired=load(Path(__file__).with_name('paired.onnx'))
 
+residual=load(Path(__file__).with_name('early-residual.onnx'))
+
+def isolated_ack(audio):
+    """Only release a speculative hold on a quiet, finished affirmative."""
+    a=np.asarray(audio,dtype='float32')
+    if not 10240<=a.size<=12800:return False
+    # Six quiet 20 ms frames. A single quiet gap between words is insufficient.
+    if not np.all(np.mean(a[-1920:].reshape(6,320)**2,axis=1)<(380/32768)**2):
+        return False
+    f=features(np.pad(a,(0,12800-len(a)))[None])
+    strong=0
+    for classifier in (guard,paired,affirmative,residual):
+        logits=classifier.run(None,{'features':f})[0][0]
+        scores=np.exp(logits-logits.max())
+        solo=scores[2]/scores.sum()
+        if not solo>.50:return False
+        strong+=int(solo>=.80)
+    return strong>=2
+
 def possible_mixture(audio):
     """Gate an optional English probe, never a playback action."""
     x=np.asarray(audio,dtype='float32')

@@ -5,6 +5,7 @@ let ctx,stream,node,closed=false,ready=false,busy=false,muted=false,frames=0,tur
 let reply,hot=0,strong=0,quiet=0,near=false,paused=false;
 const clips=new Map();
 function report(phase){
+  $('stopReply').disabled=!reply;
   $('playback').textContent='Jira summary · '+phase;
   if(ws.readyState===1)ws.send('audio '+phase+' '+frames*20);
 }
@@ -15,6 +16,14 @@ function cancelReply(){
   previous.source?.stop();
   report('cancelled');
 }
+// Local playback control only. Invalidate the buffered item before its
+// decode finishes so neither a late result nor a soft resume can replay it.
+$('stopReply').onclick=cancelReply;
+window.addEventListener('keydown',event=>{
+  if(event.key!=='Escape'||event.repeat||event.isComposing||!reply||closed)return;
+  event.preventDefault();
+  cancelReply();
+});
 function pauseReply(){
   if(!reply?.source)return;
   const src=reply.source;
@@ -193,6 +202,7 @@ async function summary(name){
   if(!clips.has(name)||closed)return;
   cancelReply();
   const item=reply={offset:0,received:ctx.currentTime,echoDelays:[],frames:[]};
+  $('stopReply').disabled=false;
   item.buffer=await clips.get(name);
   if(item!==reply)return;
   if(!item.buffer){reply=null;report('failed');return;}

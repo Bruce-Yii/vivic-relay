@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs';
 const code=readFileSync(new URL('./desk/desk.js',import.meta.url),'utf8');
 
 export function setup({aec=true,pending,reference,onPacket}={}){
-  const elements={},packets=[],constraints=[],actions=[];
+  const listeners={},elements={},packets=[],constraints=[],actions=[];
   let socket,worklet,clock,stops=0;
   const track={enabled:true,stop(){stops++;},getSettings:()=>({echoCancellation:aec})};
   const stream={getAudioTracks:()=>[track],getTracks:()=>[track]};
@@ -13,7 +13,7 @@ export function setup({aec=true,pending,reference,onPacket}={}){
     get lastChild(){return {remove:()=>this.children.pop()};}};
   const match=vm.runInNewContext(code+'\nmatchesPlayback',{
     document:{getElementById:ui,querySelector:()=>({content:'test'}),createElement:()=>({style:{},append(){}}),createTextNode:t=>t},
-    location:{host:'localhost'},window:{addEventListener(){}},setInterval(){},clearInterval(){},
+    location:{host:'localhost'},window:{addEventListener(type,fn){listeners[type]=fn;}},setInterval(){},clearInterval(){},
     WebSocket:class{constructor(){socket=this;}readyState=1;send(b){if(onPacket)onPacket(b);else packets.push(b);}close(){}},
     fetch:async()=>({arrayBuffer:async()=>new ArrayBuffer(8)}),
     AudioContext:class{constructor(){clock=this;}currentTime=1;resume(){} close(){} audioWorklet={addModule(){}};createMediaStreamSource(){return {connect(){}};}
@@ -24,7 +24,17 @@ export function setup({aec=true,pending,reference,onPacket}={}){
   });
   const receive=event=>socket.onmessage({data:JSON.stringify(event)});
   receive({ready:true});
-  return {ui,packets,track,constraints,actions,receive,match,get stops(){return stops;},
+  return {ui,packets,track,key:event=>listeners.keydown(event),constraints,actions,receive,match,get stops(){return stops;},
     advance(seconds){clock.currentTime+=seconds;},
     frame(samples=new Int16Array(320).fill(12345)){worklet.port.onmessage({data:samples.buffer});}};
+}
+
+// Each Stop starts at 400 ms. Some control cohorts retain the affirmative's
+// original lead, so recover its actual offset from the trimmed mono PCM.
+export function deskOnsetMs(pcm,control){
+  if(!control)return 400;
+  for(let i=0;i<pcm.length;i+=2){
+    if(pcm.readInt16LE(i)!==0)return i/32;
+  }
+  throw new Error('An isolated control must contain speech');
 }
