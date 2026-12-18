@@ -6,7 +6,9 @@ from pathlib import Path
 from collections import Counter, defaultdict
 from statistics import median
 
-FIELDS = 'participant role order case flow ms scope owner stop evidence questions stale harmful'.split()
+LEGACY_FIELDS = 'participant role order case flow ms scope owner stop evidence questions stale harmful'.split()
+FIELDS = LEGACY_FIELDS + ['attempts']
+DIMENSIONS = ('scope','owner','stop','evidence')
 ROLES = {'host', 'qa', 'oncall'}
 FLOWS = {'jira', 'relay'}
 
@@ -24,10 +26,23 @@ def schedule(groups, rng):
             case='B' if case=='A' else 'A'
 
 
+def attempt_history(row):
+    """Four bits per observation, including the final state at timeout."""
+    if 'attempts' not in row:
+        return None
+    history = row['attempts'].split('|')
+    if (any(len(bits)!=4 or not set(bits)<=set('01') for bits in history)
+            or '1111' in history[:-1]
+            or history[-1]!=''.join(row[k] for k in DIMENSIONS)):
+        raise ValueError('Invalid attempts or final state mismatch')
+    return history
+
+
 def validate_task(row, task, timeout):
-    if (set(row)!=set(FIELDS) or not all(row.values()) or
+    if (set(row) not in (set(FIELDS),set(LEGACY_FIELDS)) or not all(row.values()) or
             any(row[k]!=v for k,v in task.items())):
         raise ValueError('Incomplete observation or plan mismatch')
+    attempt_history(row)
     if int(row['ms'])>timeout and all(row[k]=='1' for k in ('scope','owner','stop','evidence')):
         raise ValueError('Late completion marked correct at the deadline')
 
@@ -36,7 +51,7 @@ def score_file(path):
     path=Path(path)
     with path.open(encoding='utf-8-sig', newline='') as f:
         reader=csv.DictReader(f)
-        if reader.fieldnames!=FIELDS:
+        if reader.fieldnames not in (FIELDS,LEGACY_FIELDS):
             raise ValueError(','.join(FIELDS))
         rows=list(reader)
     plan=path.with_suffix(path.suffix+'.plan')
@@ -54,9 +69,13 @@ def score(rows):
     times = {k: [] for k in FLOWS}
     questions, mistakes, stale = Counter(), Counter(), Counter()
     errors = Counter()
+    complete_history = True
+    retries = Counter()
+    first_correct = Counter()
+    prior_errors = Counter()
     harmful = False
     for r in rows:
-        if set(r) != set(FIELDS) or not all(r.values()):
+        if set(r) not in (set(FIELDS),set(LEGACY_FIELDS)) or not all(r.values()):
             raise ValueError('Missing or unexpected fields')
         flow = r['flow']
         if (flow not in FLOWS or r['role'] not in ROLES or
@@ -67,6 +86,14 @@ def score(rows):
                 raise ValueError('Use 0 or 1 for '+k)
         if int(r['ms']) <= 0 or int(r['questions']) < 0:
             raise ValueError('Invalid time or question count')
+        history = attempt_history(r)
+        if history is None:
+            complete_history = False
+        else:
+            retries[flow] += len(history)-1
+            first_correct[flow] += history[0]=='1111'
+            for bits in history[:-1]:
+                prior_errors.update(flow+'_'+k for k,v in zip(DIMENSIONS,bits) if v=='0')
         people[r['participant']].append(r)
         times[flow].append(int(r['ms']))
         questions[flow] += int(r['questions'])
@@ -89,6 +116,9 @@ def score(rows):
     # A wrong answer is never a fast completion. Retain the entire cohort.
     gain = None if sum(mistakes.values()) else round(100*(1-current/baseline), 2)
     return dict(participants=len(people), questions=dict(questions), incorrect=dict(mistakes),
+                first_correct=dict(first_correct) if complete_history else None,
+                retries=dict(retries) if complete_history else None,
+                prior_field_errors=dict(prior_errors) if complete_history else None,
                 field_errors=dict(errors), stale=dict(stale), harmful=harmful,
                 relay_over_60s=sum(t>60000 for t in times['relay']),
                 median_ms=None if gain is None else dict(jira=baseline, relay=current),

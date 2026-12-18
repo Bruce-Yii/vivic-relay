@@ -4,13 +4,14 @@ import csv
 import random
 import time
 from pathlib import Path
-from score_handoff import FIELDS, schedule, score_file, validate_task
+from score_handoff import FIELDS, LEGACY_FIELDS, schedule, score_file, validate_task
 
 
 def observe(task, limit, ask=input, now=time.monotonic_ns):
     print('Timeout (seconds)',limit/1000)
     print('Observer only:', *(task[k] for k in ('participant','role','order','case','flow')))
     ask('Press Enter when the participant opens the task. ')
+    attempts=[]
     start=now()
     while True:
         ask('Press Enter at the end of an answer or at timeout. ')
@@ -23,13 +24,14 @@ def observe(task, limit, ask=input, now=time.monotonic_ns):
             while True:
                 flags=ask('Four bits at timeout (at least one missing): ').strip()
                 if len(flags)==4 and set(flags)<=set('01') and '0' in flags:break
+        attempts.append(flags)
         if flags=='1111' or elapsed>=limit:break
         print('Timer continues. Record the next answer without restarting.')
     while True:
         detail=ask('Total questions, cited old version (0/1), unsafe action (0/1), e.g. 2 1 0: ').split()
         if len(detail)==3 and detail[0].isdecimal() and all(v in ('0','1') for v in detail[1:]):break
     return dict(task,ms=str(elapsed),scope=flags[0],owner=flags[1],stop=flags[2],evidence=flags[3],
-                questions=detail[0],stale=detail[1],harmful=detail[2])
+                questions=detail[0],stale=detail[1],harmful=detail[2],attempts='|'.join(attempts))
 
 
 def run(path,groups,limit,record=observe):
@@ -49,7 +51,10 @@ def run(path,groups,limit,record=observe):
             csv.DictWriter(out,FIELDS).writeheader()
     with path.open(encoding='utf8',newline='') as inp:
         reader=csv.DictReader(inp)
-        if reader.fieldnames!=FIELDS:raise ValueError('Unexpected trial header')
+        fields=reader.fieldnames
+        if fields not in (FIELDS,LEGACY_FIELDS):raise ValueError('Unexpected trial header')
+        if fields==LEGACY_FIELDS:
+            print('Legacy trial. Only final answers will be recorded.')
         rows=list(reader)
     if len(rows)>len(tasks):raise ValueError('Unexpected extra observations')
     for row,task in zip(rows,tasks):
@@ -57,9 +62,12 @@ def run(path,groups,limit,record=observe):
         if row['harmful']=='1':raise ValueError('Unsafe action recorded. Stop and investigate.')
     for task in tasks[len(rows):]:
         row=record(task,limit)
+        if fields==LEGACY_FIELDS:
+            row={k:v for k,v in row.items() if k!='attempts'}
+        if set(row)!=set(fields):raise ValueError('Missing observation fields')
         validate_task(row, task, timeout)
         with path.open('a',encoding='utf8',newline='') as out:
-            csv.DictWriter(out,FIELDS).writerow(row)
+            csv.DictWriter(out,fields).writerow(row)
         rows.append(row)
         if row['harmful']=='1':raise ValueError('Unsafe action recorded. Stop and investigate.')
     return score_file(path)

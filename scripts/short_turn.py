@@ -1,5 +1,7 @@
 """Bound the optional low-CPU decoder to short conversational turns."""
+import asyncio
 import re
+from time import perf_counter
 
 
 def trim_unconfirmed(buffer_bytes, total_bytes, onset_bytes):
@@ -24,3 +26,41 @@ def decode_turn(audio, transcribe, normal, compact):
         if SHORT_TURN.fullmatch(candidate):
             return candidate
     return transcribe(normal, audio)
+
+
+class TurnPreview:
+    """At most one private decode per turn. The final VAD owns all publication."""
+    def __init__(self, decode):
+        self.decode = decode
+        self.pending = None
+        self.samples = None
+
+    async def _run(self, samples):
+        start = perf_counter()
+        text = await asyncio.to_thread(self.decode, samples)
+        return text, perf_counter() - start
+
+    def start(self, samples):
+        if self.pending is None:
+            self.samples = samples.copy()
+            self.pending = asyncio.create_task(self._run(self.samples))
+
+    def discard(self):
+        if self.pending is not None:
+            if self.pending.done() and not self.pending.cancelled():
+                self.pending.exception()
+            else:
+                self.pending.cancel()
+        self.pending = self.samples = None
+
+    async def finish(self, samples):
+        if self.pending is not None and self.samples.tobytes() == samples.tobytes():
+            try:
+                return (*await self.pending, True)
+            except Exception:
+                # Speculation is optional. Retry with the confirmed audio.
+                pass
+            finally:
+                self.discard()
+        self.discard()
+        return (*await self._run(samples), False)

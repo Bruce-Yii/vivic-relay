@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {registerHooks} from 'node:module';
 import {setTimeout as sleep} from 'node:timers/promises';
-import {setup,deskOnsetMs,deskMetrics} from './desk-fixture.mjs';
+import {setup,deskOnsetMs,deskMetrics,checkResume} from './desk-fixture.mjs';
 
 const pairs=Number(process.argv[2]);
 const strict=process.argv.includes('--strict');
@@ -23,8 +23,10 @@ const question=wav.subarray(offset,offset+lead*rate);
 assert.equal(question.length,lead*rate);
 const duration=lead+3000;
 const onsets=[],offsets=[],log=[];
-let start;
-function record(type){log.push({type,ms:performance.now()-start});}
+let start,throughMs,inputMs=0;
+function record(type){
+  log.push({type,ms:performance.now()-start,inputMs,throughMs});
+}
 let outbound;
 const desk=setup({onPacket(packet){
   if(typeof packet!=='string')outbound=Buffer.from(packet);
@@ -45,6 +47,7 @@ async function* frames(){
       // Timestamp the frame carrying the onset, including its in-frame offset.
       const delta=lead+offsetMs-pos/rate;
       if(delta>=0 && delta<20)onsets.push(performance.now()-start+delta);
+      inputMs=i*duration+pos/rate+20;
       outbound=undefined;
       desk.frame(new Int16Array(data.buffer.slice(data.byteOffset+pos,data.byteOffset+pos+640)));
       assert.equal(outbound?.length,640);
@@ -52,6 +55,9 @@ async function* frames(){
       yield outbound;
     }
   }
+  // The decoder may drain after input ends. Never credit that extra time
+  // to the last case, which has the same budget as every preceding one.
+  inputMs=Infinity;
 }
 globalThis.mockDesk={input:frames(),end(){},notify(m){
   if(m.cancel)record('cancel');
@@ -64,7 +70,10 @@ globalThis.mockDesk={input:frames(),end(){},notify(m){
     record(kind+'-resume-request');
     if(Number.isFinite(m.throughMs))record(kind+'-through-'+m.throughMs);
   }
-  desk.receive(m);
+  // Web Audio reports a resume synchronously inside this exact request.
+  // A late request that the desk rejects must not count against the next turn.
+  throughMs=m.throughMs;
+  try{desk.receive(m);}finally{throughMs=undefined;}
 }};
 globalThis.mockLink={send(cmd,reply){
   record(cmd);
@@ -103,6 +112,10 @@ for(const [i,at] of onsets.entries()){
     if(stops.length!==1||stops[0].ms<at)reasons.push('stop count or timing');
   }else if(cancels.length||stops.length||after.some(e=>e.type==='interrupt')||
     !['audio-playing','audio-resumed'].includes(audio.at(-1)))reasons.push('false interruption');
+  if(i>=pairs){
+    const issue=checkResume(after,i*duration+lead+offsets[i],(i+1)*duration);
+    if(issue)reasons.push(issue);
+  }
   if(reasons.length)errors.push({i,reasons});
   const elapsed=e=>e?Math.round(e.ms-at):null;
   const cancelled=after.find(e=>e.type==='audio-cancelled');
@@ -110,6 +123,7 @@ for(const [i,at] of onsets.entries()){
   console.log(JSON.stringify({i,offsetMs:offsets[i],expected:i<pairs?'stop':'ack',
     pauseMs:elapsed(after.find(e=>e.type==='audio-paused')),
     resumeMs:elapsed(after.find(e=>e.type==='audio-resumed')),
+    resumeThroughMs:after.find(e=>e.type==='audio-resumed')?.throughMs??null,
     cancelMs:elapsed(cancelled),
     stopMs:elapsed(stops[0]),events:events.map(e=>[e.type,elapsed(e)]),reasons}));
 }

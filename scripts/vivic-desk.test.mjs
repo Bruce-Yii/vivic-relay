@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {setup,deskOnsetMs,deskMetrics} from './desk-fixture.mjs';
+import {setup,deskOnsetMs,deskMetrics,checkResume} from './desk-fixture.mjs';
 import {setImmediate as flush} from 'node:timers/promises';
 
 test('virtual desk rejects slow cancellations even if all controls are correct',()=>{
@@ -372,4 +372,55 @@ test('a settled return to the pre-speech noise floor does not mask a final Yes',
     f.receive({[variant==='partial'?'softResume':'resume']:true,throughMs:480});
     assert.deepEqual(f.actions,variant==='matched'?['start','stop','start']:['start','stop'],variant);
   }
+});
+
+test('only a resume attributed to this turn counts, even if a late request is ignored',()=>{
+  const request={type:'final-resume-request',throughMs:4000,inputMs:7200};
+  const resumed={type:'audio-resumed',throughMs:12000,inputMs:12700};
+  const check=events=>checkResume(events,11400,14000);
+  assert.equal(check([request]),null);
+  assert.equal(check([request,resumed]),null);
+  assert.equal(check([resumed,resumed]),'duplicate resume');
+  for(const throughMs of [undefined,NaN,4000,11400,12701]){
+    assert.equal(check([{...resumed,throughMs}]),'resume outside turn');
+  }
+  assert.equal(check([{...resumed,inputMs:Infinity}]),'resume outside turn');
+  assert.equal(check([{...resumed,inputMs:14020}]),'resume outside turn');
+});
+
+test('a missing final explains the expired hold without playing stale speech',async()=>{
+  const f=setup();
+  f.ui('consent').checked=true;
+  await f.ui('start').onclick();
+  f.receive({clip:'blocked'});
+  await flush();
+  f.advance(.3);
+  for(let i=0;i<5;i++)f.frame();
+  assert.match(f.ui('playback').textContent,/Listening/);
+  for(let i=0;i<170;i++)f.frame(new Int16Array(320));
+  assert.match(f.ui('playback').textContent,/Ask again/);
+  f.receive({resume:true,throughMs:3500});
+  assert.deepEqual(f.actions,['start','stop']);
+  assert.equal(f.ui('stopReply').disabled,true);
+});
+
+test('an explicit pause updates a speculative hold and expires even on mute',async()=>{
+  const f=setup();
+  f.ui('consent').checked=true;
+  await f.ui('start').onclick();
+  f.receive({clip:'blocked'});
+  await flush();
+  f.advance(.3);
+  for(let i=0;i<5;i++)f.frame();
+  f.receive({paused:true,throughMs:100});
+  assert.match(f.ui('playback').textContent,/Resume/);
+  f.ui('mute').onclick();
+  assert.match(f.ui('playback').textContent,/muted/);
+  assert.equal(f.ui('mute').textContent,'Unmute');
+  f.advance(10);
+  f.frame();
+  assert.match(f.ui('playback').textContent,/Ask again/);
+  assert.equal(f.ui('stopReply').disabled,true);
+  f.receive({paused:false});
+  assert.deepEqual(f.actions,['start','stop']);
 });

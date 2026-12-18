@@ -19,6 +19,26 @@ class Trial(unittest.TestCase):
                      for i,role in enumerate(('host','qa','oncall'))
                      for j,flow in enumerate(('jira','relay'))]
 
+    def test_old_records_never_imply_first_try_accuracy(self):
+        result=score(self.rows)
+        for key in ('first_correct','prior_field_errors','retries'):
+            self.assertIsNone(result[key])
+
+    def test_retries_keep_first_answer_and_each_missing_field(self):
+        for row in self.rows:row['attempts']='1111'
+        self.rows[1]['attempts']='0010|1011|1111'
+        result=score(self.rows)
+        self.assertEqual(result['first_correct'],{'relay':2,'jira':3})
+        self.assertEqual(result['retries'],{'relay':2,'jira':0})
+        self.assertEqual(result['prior_field_errors'],{'relay_scope':1,'relay_owner':2,'relay_evidence':1})
+        self.assertEqual(result['field_errors'],{})
+        self.assertEqual(result['improvement_percent'],30)
+
+    def test_invalid_history_is_rejected(self):
+        for value in ['1010','1111|1111','1111|1011|1111','2|1111','111|1111','|1111']:
+            with self.assertRaisesRegex(ValueError,'attempts'):
+                score([dict(self.rows[0],attempts=value),*self.rows[1:]])
+
     def test_boundary(self):
         self.assertTrue(score(self.rows)['meets_target'])
         self.rows[1]['ms']=self.rows[3]['ms']='56001'
@@ -45,7 +65,7 @@ class Trial(unittest.TestCase):
 
 def sample(task, limit):
     return dict(task,ms='40000' if task['flow']=='relay' else '80000',
-                scope='1',owner='1',stop='1',evidence='1',questions='0',stale='0',harmful='0')
+                scope='1',owner='1',stop='1',evidence='1',questions='0',stale='0',harmful='0',attempts='1111')
 
 
 class Observer(unittest.TestCase):
@@ -83,10 +103,12 @@ class Observer(unittest.TestCase):
 
     def test_retry_keeps_clock_and_ceilings(self):
         row=self.clock(['','','1011','','1111','2 1 0'],[0,1000000000,30000000001])
+        self.assertEqual(row['attempts'],'1011|1111')
         self.assertEqual((row['ms'],row['questions'],row['stale']),('30001','2','1'))
 
     def test_late_answer_does_not_count_as_success(self):
         row=self.clock(['','','1111','1111','0111','0 0 0'],[0,90000000001])
+        self.assertEqual(row['attempts'],'0111')
         self.assertEqual((row['ms'],row['scope']),('90001','0'))
 
     def test_resume_observed_rows_and_freeze_timeout(self):
@@ -103,6 +125,35 @@ class Observer(unittest.TestCase):
             self.assertEqual(observer.call_count,5)
             self.assertEqual(run(path,1,90000,observer),result)
             self.assertEqual(observer.call_count,5)
+
+    def test_resuming_legacy_observations_never_fabricates_first_answers(self):
+        with TemporaryDirectory() as tmp:
+            path=Path(tmp)/'trial.csv'
+            run(path,1,90000,sample)
+            previous=path.read_text(encoding='utf8').splitlines()
+            path.write_text(''.join(line.rsplit(',',1)[0]+'\n' for line in previous[:2]),encoding='utf8')
+            observer=Mock(side_effect=sample)
+            with contextlib.redirect_stdout(io.StringIO()):
+                report=run(path,1,90000,observer)
+            self.assertEqual(observer.call_count,5)
+            self.assertIsNone(report['first_correct'])
+            self.assertIsNone(report['prior_field_errors'])
+            self.assertEqual(report,score_file(path))
+
+    def test_attempts_survive_disk_and_cannot_contradict_final_answer(self):
+        with TemporaryDirectory() as tmp:
+            path=Path(tmp)/'trial.csv'
+            def record(task,limit):
+                row=sample(task,limit)
+                if task['flow']=='relay':row['attempts']='1011|1111'
+                return row
+            report=run(path,1,90000,record)
+            self.assertEqual(report['first_correct'],{'jira':3,'relay':0})
+            self.assertEqual(report['prior_field_errors'],{'relay_owner':3})
+            self.assertEqual(report,score_file(path))
+            path.write_text(path.read_text(encoding='utf8').replace('1011|1111','1011|1011'),encoding='utf8')
+            with self.assertRaisesRegex(ValueError,'mismatch'):
+                score_file(path)
 
     def test_unsafe_session_stays_stopped(self):
         with TemporaryDirectory() as tmp:

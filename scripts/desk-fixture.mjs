@@ -56,3 +56,14 @@ export function deskMetrics(rows,pairs){
   return {pairs,cancelled:n,acknowledgments,medianMs,p95Ms,
     pass:n===pairs&&acknowledgments===pairs&&medianMs<=500&&p95Ms<=900};
 }
+
+/** A response belongs to the PCM that caused it, not the decoder's finish time. */
+export function checkResume(events,onsetMs,endMs){
+  const resumes=events.filter(e=>e.type==='audio-resumed');
+  if(!resumes.length)return null;
+  if(resumes.length!==1)return 'duplicate resume';
+  const {throughMs,inputMs}=resumes[0];
+  if(!Number.isFinite(throughMs)||!Number.isFinite(inputMs)||
+     throughMs<=onsetMs||throughMs>inputMs||inputMs>endMs)return 'resume outside turn';
+  return null;
+}

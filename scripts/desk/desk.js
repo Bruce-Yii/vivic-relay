@@ -6,21 +6,32 @@ let lastForegroundMs=0,weakTail=false;
 let ambient=[],ambientSince=null,ambientEnd=0;
 let reply,hot=0,strong=0,quiet=0,near=false,paused=false;
 const clips=new Map();
+function showHold(){
+  if(muted){
+    $('playback').textContent='Jira summary on hold · Microphone muted';
+    return;
+  }
+  $('playback').textContent=paused
+    ?'Jira summary paused · Say “Resume” to continue'
+    :'Jira summary on hold · Listening for your next words';
+}
 function report(phase){
   $('stopReply').disabled=!reply;
-  $('playback').textContent='Jira summary · '+phase;
+  if(phase==='paused'||phase==='held')showHold();
+  else $('playback').textContent='Jira summary · '+phase;
   if(ws.readyState===1)ws.send('audio '+phase+' '+frames*20);
 }
-function cancelReply(){
+function cancelReply(expired=false){
   if(!reply)return;
   const previous=reply;
   reply=null;
   previous.source?.stop();
   report('cancelled');
+  if(expired===true)$('playback').textContent='Jira summary cancelled · Ask again for a fresh answer';
 }
 // Local playback control only. Invalidate the buffered item before its
 // decode finishes so neither a late result nor a soft resume can replay it.
-$('stopReply').onclick=cancelReply;
+$('stopReply').onclick=()=>cancelReply();
 window.addEventListener('keydown',event=>{
   if(event.key!=='Escape'||event.repeat||event.isComposing||!reply||closed)return;
   event.preventDefault();
@@ -38,7 +49,7 @@ function pauseReply(){
 function playReply(){
   const item=reply;
   if(!item || !item.buffer || item.source || near || paused || closed)return;
-  if(ctx.currentTime-item.received>9){cancelReply();return;}
+  if(ctx.currentTime-item.received>9){cancelReply(true);return;}
   const src=item.source=ctx.createBufferSource();
   src.buffer=item.buffer;
   src.connect(ctx.destination);
@@ -276,7 +287,7 @@ function detect(data){
     near=true;
     pauseReply();
   }
-  if(near && quiet>=170){near=false;if(!paused)cancelReply();}
+  if(near && quiet>=170){near=false;if(!paused)cancelReply(true);}
 }
 function buttons(){
   $('start').disabled=!ready||busy||!$('consent').checked;
@@ -318,11 +329,14 @@ ws.onmessage=({data})=>{
   if(event.cancel)cancelReply();
   if(typeof event.paused==='boolean'){
     paused=event.paused;
-    if(paused)pauseReply();
+    if(paused){
+      if(reply?.source)pauseReply();
+      else if(reply)showHold();
+    }
     if(current){
       near=false;hot=strong=0;
       if(!paused)playReply();
-    }
+    }else if(!paused && reply && !reply.source)showHold();
   }
   // VAD ends on a sample boundary, while the desk records a frame end.
   // Allow a single low-energy trailing frame after a settled final only.
@@ -362,6 +376,9 @@ function frame({data}){
   ws.send(muted?new ArrayBuffer(640):data);
   frames++;
   if(!muted)detect(data);
+  // Muting stops foreground detection. A held clip can still age out.
+  // Never cut off an answer that is already playing.
+  if(reply && !reply.source && ctx.currentTime-reply.received>9)cancelReply(true);
   if(frames%5)return;
   const secs=Math.floor(frames/50);
   $('clock').textContent=[Math.floor(secs/60),secs%60].map(n=>String(n).padStart(2,'0')).join(':');
@@ -433,7 +450,8 @@ $('mute').onclick=()=>{
   }
   stream.getAudioTracks()[0].enabled=!muted;
   $('title').textContent=muted?'Muted':'Listening';
-  $('mute').textContent=muted?'Resume':'Mute';
+  $('mute').textContent=muted?'Unmute':'Mute';
+  if(reply && !reply.source)showHold();
   $('partial').textContent='';
 };
 $('end').onclick=()=>stop('Stopped on this device.');

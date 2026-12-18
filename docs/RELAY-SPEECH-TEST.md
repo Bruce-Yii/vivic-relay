@@ -16,7 +16,7 @@ The sender is limited to commands. Keep comment confirmation and handoff accepta
 
 Run `node scripts/check-desk-controls.mjs` from the root on Windows with Microsoft David Desktop installed. This uses synthetic speech, the local recognizer and the pinned Vivic session. It replaces the Forge connection and browser with test doubles. The sequence asks about blockers, pauses playback, acknowledges, resumes, asks about ownership and stops. A stop that arrives before the owner question finishes recognition must suppress the late answer. Run `node --test scripts/vivic-desk.test.mjs scripts/vivic-floor.test.mjs` for playback state and echo checks.
 
-Say “Pause playback” to hold a summary and “Resume” to continue. The desk discards clips more than nine seconds old on resume. Ask the question again for a fresh answer. “Stop” discards the clip. None of these commands authorizes a write.
+Say “Pause playback” to hold a summary and “Resume” to continue. An explicit pause shows a Resume prompt. A temporary hold means the desk is still listening. After 3.4 seconds of quiet without a decision the desk drops the held reply. A paused clip expires after nine seconds from receipt, even with the microphone muted. Ask the question again for a fresh answer. “Stop” discards the clip. None of these commands authorizes a write.
 
 ## Reproduce the overlap benchmark
 
@@ -62,6 +62,10 @@ For the external set run `python scripts/check-new-speakers.py --desk-stream --s
 An early acknowledgment can release a temporary hold after 640–800 ms if the recognizer heard Yes or Yeah and the last six frames were quiet. All four acoustic classifiers must favor a solo voice and at least two must give it 80% confidence. This decision cannot override a manual pause, restore a discarded summary or change the transcript. Run `python scripts/check-new-speakers.py --ack-release` to force the affirmative condition across four alignments of the 45 mixed and 45 isolated recordings. This probes the new decision in isolation. A later transcript decision can still be wrong.
 
 ### Decoder load
+
+On multi-threaded runs, a short utterance can start decoding after 240 ms of silence. The original 450 ms detector still decides when to publish. Relay reuses work only when the final audio matches the preview byte for byte. Extra speech, a changed boundary or a failed preview forces a full decode. The preview cannot publish text or trigger a command. Set `RELAY_ASR_PROFILE=1` to log decoder time, remaining wait and reuse without logging speech.
+
+The virtual desk records the audio position covered by the request that actually restarted playback. A late request ignored by the desk has no effect on the next trial. Resumes without valid in-turn timing and duplicate restarts fail the replay.
 
 For faster short-turn checks, you can also cache the optional [tiny.en model](https://huggingface.co/Systran/faster-whisper-tiny.en) with `hf download Systran/faster-whisper-tiny.en --cache-dir work/relay-hf` before starting the desk. The tested tiny.en snapshot was `0d3d19a32d3338f10357c0889762bd8d64bbdeba`. Keep base.en installed. With one ASR thread Relay attempts the smaller decoder for segments up to two seconds. Only short playback controls, simple acknowledgments and follow-up questions can take this path. Other candidates are decoded again from the original audio with base.en. Missing local weights leave base.en in use. The live recognizer never downloads a model.
 

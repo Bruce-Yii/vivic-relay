@@ -1,5 +1,7 @@
 import unittest
-from short_turn import decode_turn, trim_unconfirmed
+from unittest.mock import Mock
+import numpy as np
+from short_turn import decode_turn, trim_unconfirmed, TurnPreview
 
 
 class ShortTurnTest(unittest.TestCase):
@@ -40,6 +42,53 @@ class ShortTurnTest(unittest.TestCase):
 
     def test_missing_optional_model(self):
         self.run_turn('Stop.', ['base'], compact=None)
+
+
+class TurnPreviewTest(unittest.IsolatedAsyncioTestCase):
+    async def test_identical_confirmed_span_reuses_one_decode(self):
+        audio = np.ones(10240, dtype=np.float32)
+        decode = Mock(return_value="Yes.")
+        preview = TurnPreview(decode)
+        preview.start(audio)
+        preview.start(audio)
+        text, cost, reused = await preview.finish(audio.copy())
+        self.assertEqual(text, "Yes.")
+        self.assertTrue(reused)
+        self.assertGreaterEqual(cost, 0)
+        decode.assert_called_once()
+        self.assertIsNone(preview.samples)
+        self.assertIsNone(preview.pending)
+
+    async def test_correction_or_one_changed_sample_invalidates_preview(self):
+        for extra in (0, 320):
+            audio = np.zeros(10240, dtype=np.float32)
+            decode = Mock(side_effect=["Yes.", "Wait, Android only."])
+            preview = TurnPreview(decode)
+            preview.start(audio)
+            await preview.pending
+            audio[-1] = .2
+            text, _, reused = await preview.finish(np.pad(audio, (0, extra)))
+            self.assertEqual(text, "Wait, Android only.")
+            self.assertFalse(reused)
+            self.assertEqual(decode.call_count, 2)
+
+    async def test_failed_preview_is_not_a_final_or_a_control(self):
+        audio = np.zeros(6400, dtype=np.float32)
+        preview = TurnPreview(Mock(side_effect=[RuntimeError(), "Stop."]))
+        preview.start(audio)
+        text, _, reused = await preview.finish(audio)
+        self.assertEqual(text, "Stop.")
+        self.assertFalse(reused)
+
+    async def test_discarded_result_cannot_reach_next_turn(self):
+        audio = np.zeros(6400, dtype=np.float32)
+        preview = TurnPreview(Mock(side_effect=["Stop.", "Yes."]))
+        preview.start(audio)
+        await preview.pending
+        preview.discard()
+        text, _, reused = await preview.finish(audio)
+        self.assertEqual(text, "Yes.")
+        self.assertFalse(reused)
 
 
 if __name__ == '__main__':

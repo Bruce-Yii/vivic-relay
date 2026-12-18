@@ -14,7 +14,7 @@ import websockets
 from faster_whisper import WhisperModel
 from faster_whisper.vad import get_speech_timestamps, VadOptions
 from overlap_stop import overlap_stop, affirmative_kind, possible_mixture, late_mixture, isolated_ack
-from short_turn import decode_turn, trim_unconfirmed
+from short_turn import decode_turn, trim_unconfirmed, TurnPreview
 
 root = Path(__file__).resolve().parents[1] / "work"
 revision = "vivic-live" if os.getenv("RELAY_VIVIC_BASELINE") == "1" else "ae2f295f2"
@@ -82,6 +82,14 @@ async def probe_stop(ws, samples, key, current):
 
 
 async def session(ws):
+    preview = TurnPreview(decode)
+    try:
+        await recognize(ws, preview)
+    finally:
+        preview.discard()
+
+
+async def recognize(ws, preview):
     stream = model.create_stream()
     pcm = bytearray()
     previous = ""
@@ -210,6 +218,7 @@ async def session(ws):
         vad_calls += 1
         if not spans:
             if trim_unconfirmed(len(pcm), total, onset):
+                preview.discard()
                 pcm = pcm[-16000:]
                 onset, probed = None, False
                 if english:english.cancel()
@@ -225,6 +234,21 @@ async def session(ws):
         end = span["end"]
         if end + 3200 > len(audio):
             if len(audio) < 16000 * 20:
+                # Start computing during the last part of the silence guard.
+                # A continuation can still move either boundary. Do not send
+                # partial text, controls or Jira actions from this prediction.
+                if (threads > 1 and preview.pending is None and
+                        (fallback is None or fallback.done()) and
+                        6400 <= len(audio)-span["start"] <= 32000 and
+                        np.mean(audio[-3200:]**2) < .0001):
+                    scan = perf_counter()
+                    early = get_speech_timestamps(audio, VadOptions(
+                        min_silence_duration_ms=240, speech_pad_ms=240))
+                    vad_calls += 1
+                    vad_cost += perf_counter() - scan
+                    if (len(early)==1 and early[0]["start"]==span["start"]
+                            and early[0]["end"] < len(audio)):
+                        preview.start(audio[span["start"]:early[0]["end"]])
                 continue
             # Continuous speech: split at a quiet 20 ms boundary in the last
             # second. Preserve the rest, including the next speaker's onset.
@@ -232,14 +256,14 @@ async def session(ws):
             end = len(audio) - 16000 + (int(np.argmin(np.mean(frames ** 2, axis=1))) + 1) * 320
         base = (total - len(pcm)) // 32
         before = perf_counter()
-        text = await asyncio.to_thread(decode, audio[span["start"]:end])
+        text, cost, reused = await preview.finish(audio[span["start"]:end])
         decoded = perf_counter()
-        probe_budget = threads > 1 and decoded - before < .45
+        probe_budget = threads > 1 and cost < .45
         if not detected_ack and overlap_stop(text,audio[span["start"]:end+2400]):
             print('overlap-stop',total//32,base + span["start"]//16,flush=True)
         if os.environ.get("RELAY_ASR_PROFILE") == "1":
             print("ASR profile", seq, "vad calls", vad_calls, "vad ms", round(vad_cost*1000),
-                  "decode ms", round((decoded-before)*1000),
+                  "decode ms", round(cost*1000), "wait ms", round((decoded-before)*1000), "reused", reused,
                   "overlap ms", round((perf_counter()-decoded)*1000), file=sys.stderr, flush=True)
         vad_cost = vad_calls = 0
         if text:
