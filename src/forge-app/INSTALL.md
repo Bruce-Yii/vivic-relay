@@ -1,6 +1,6 @@
 # VIVIC Relay and Context Card for Jira — installation and test guide
 
-> **Production 2.26.0** supports direct lookup by work item key and manual meeting turns in the same window.
+> **Production 2.28.0** supports direct lookup by work item key and manual meeting turns in the same window.
 > The existing demo site has Relay installed. Independent installation on a second site remains unverified.
 
 ## Install from the competition entry
@@ -9,15 +9,18 @@
    submission. The public source repository does not include this private link.
 2. Check for **Context Card for Jira** and **For Jira**. Choose **Get app**,
    select the intended Jira Cloud site and review the permissions below.
-3. After installation, open a work item or the **VIVIC Relay** project page. A reviewer on an installed site can
-   go directly to the read-only example. No Forge CLI or local audio setup is needed.
+3. After installation, open a work item or the **VIVIC Relay** project page. Choose a work item you can read before starting the read-only example.
+   For an empty project, follow the setup steps below. No Forge CLI or local audio setup is needed.
 
 ## Starting with an empty project
 
 Open **VIVIC Relay** in the project navigation. If you have a work item, enter its key
 and select **Open**. This works independently of the recent list. Use a key from the current project.
 If you have no work items, **Create in Jira** opens Jira’s own form. Cancel to leave Jira unchanged.
-Only submit that form if you intend to create a real work item. Then enter its key in Relay.
+Only submit that form if you intend to create a real work item. When the form returns one item, Relay uses your Jira access to
+check that it belongs to the current project. Verify the suggested key and select **Open**.
+If the lookup fails or you created multiple items, enter the key yourself. You can also
+use **More actions → VIVIC Relay meeting** directly from the new item.
 If creation is unavailable, ask a project member for an existing key you can read.
 
 ## First run after installation

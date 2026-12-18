@@ -1,5 +1,5 @@
 import {liveLink} from './link.js';
-import {makeRoom} from './room.js';
+import {makeRoom,canReadLatest} from './room.js';
 import {localVoice,speechBlocked} from './voice.js';
 import {answer} from './dialogue.js';
 
@@ -21,7 +21,7 @@ export async function waitForJira(load, ui){
 export function meetingRequest(invoke,name,data){
   // A timed-out write could still commit. Keep both write paths locked
   // until their real response arrives and never retry them automatically.
-  if(!['meetingEvidence','readHandoff','reviewRelay'].includes(name))return invoke(name,data);
+  if(!['meetingEvidence','readHandoff','reviewRelay','createdIssueKey'].includes(name))return invoke(name,data);
   let timer;
   const pending=invoke(name,data);
   const timeout=new Promise(resolve=>{
@@ -38,7 +38,8 @@ function node(parent,tag,text,cls='') {
   return el;
 }
 
-export function projectPicker($, project, result, choose, createIssue){
+export function projectPicker($, project, result, choose, createIssue, resolveCreated){
+  let generation=0;
   const items=result?.ok && Array.isArray(result.issues)?result.issues:null;
   $('chooser').hidden=false;
   $('recent').hidden=!items?.length;
@@ -50,6 +51,7 @@ export function projectPicker($, project, result, choose, createIssue){
   $('retry').hidden=!!items?.length;
   $('directKey').placeholder=project+'-1';
   const select=value=>{
+    generation++;
     $('lookupHelp').textContent='';
     $('directKey').value='';
     $('issues').value=value;
@@ -61,6 +63,7 @@ export function projectPicker($, project, result, choose, createIssue){
   $('issues').onchange=()=>select($('issues').value);
   $('lookup').onsubmit=event=>{
     event.preventDefault();
+    generation++;
     if($('issues').disabled)return;
     const next=$('directKey').value.trim().toUpperCase();
     if(!next.startsWith(project+'-') || !/^[A-Z][A-Z0-9_]*-[1-9][0-9]*$/.test(next)){
@@ -75,19 +78,36 @@ export function projectPicker($, project, result, choose, createIssue){
   };
   if(!createIssue)return;
   const button=$('createIssue');
+  $('directKey').oninput=()=>{
+    generation++;
+    $('lookupHelp').textContent='';
+  };
   button.hidden=false;
   button.onclick=async()=>{
+    const request=++generation;
+    const current=()=>request===generation && !button.hidden && !$('issues').disabled;
     $('lookupHelp').textContent='';
     try{
-      await createIssue(event=>{
+      await createIssue(async event=>{
         const created=event?.payload??event;
-        if(created?.length){
-          $('lookupHelp').textContent='Enter the new key from Jira or retry the list once Jira has indexed it.';
-          $('directKey').focus();
+        if(!current() || !created?.length)return;
+        if(resolveCreated && created.length===1 && created[0]?.issueId){
+          $('lookupHelp').textContent='Checking the new work item in Jira…';
+          let match;
+          try{match=await resolveCreated(created[0].issueId);}catch{/* Keep manual lookup available. */}
+          if(!current())return;
+          if(match?.ok && match.key?.startsWith(project+'-') && /^[A-Z][A-Z0-9_]*-[1-9][0-9]*$/.test(match.key)){
+            $('directKey').value=match.key;
+            $('lookupHelp').textContent='Created '+match.key+'. Select Open to start your meeting.';
+            $('directKey').focus();
+            return;
+          }
         }
+        $('lookupHelp').textContent='Enter the new key from Jira or retry the list once Jira has indexed it.';
+        $('directKey').focus();
       });
     }catch{
-      $('lookupHelp').textContent='Use Create in the Jira toolbar, then enter the new key here.';
+      if(current())$('lookupHelp').textContent='Use Create in the Jira toolbar, then enter the new key here.';
     }
   };
 }
@@ -218,7 +238,7 @@ export async function mount({invoke, context, createIssue}) {
       } else if(t.text.length>400) node(el,'small','Shorten the proposal to 400 characters before reviewing.');
     }
     if(!s.selected){
-      if(key && (!s.turns.length || s.receiptTurn || (s.receipt && !isDemo))){
+      if(key && (canReadLatest(s) || s.receiptTurn || (s.receipt && !isDemo))){
         const earlier=!!s.receipt && !s.receiptTurn;
         if(earlier)node(review,'p','Local changes do not retire a posted handoff. Check the earlier comment before relying on it.','muted');
         const row=node(review,'div','','row');
@@ -407,7 +427,8 @@ export async function mount({invoke, context, createIssue}) {
         $('key').textContent=key||project;
         render(state);
         refresh();
-      },createIssue && projectId ? close=>createIssue(String(projectId),close) : null);
+      },createIssue && projectId ? close=>createIssue(String(projectId),close) : null,
+      issueId=>meetingRequest(invoke,'createdIssueKey',{issueId}));
       return;
     }
     if (!key) throw Error();

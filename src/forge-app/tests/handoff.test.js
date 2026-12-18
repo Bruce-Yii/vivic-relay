@@ -137,6 +137,52 @@ test('late reads cannot cross sessions and old buttons cannot accept a different
   assert.equal(state.handoff,null);
 });
 
+test('the assignee can ask about blockers before review and ownership before acceptance',async()=>{
+  const f=await setup();
+  let state;
+  const calls=[];
+  const room=makeRoom((action,args)=>{
+    calls.push(action);
+    return f.invoke('qa',args.version);
+  },s=>state=s,()=>{});
+  await room.accept('Relay, what is blocking us?');
+  await room.checkHandoff();
+  const first=state.handoff;
+  assert.equal(first?.canAccept,true);
+  await room.accept('Relay, who owns it?');
+  const current=state.handoff;
+  assert.equal(current?.version,first.version);
+  await room.checkHandoff(first);
+  assert.equal(calls.includes('acceptHandoff'),false);
+  await room.checkHandoff(current);
+  assert.ok(state.handoff?.acceptedAt);
+  const host=await f.invoke('host');
+  assert.equal(host.acceptedAt,state.handoff.acceptedAt);
+  assert.equal(host.commentId,first.commentId);
+  assert.equal(state.turns.length,2);
+  assert.deepEqual(calls,['meetingEvidence','readHandoff','readHandoff','acceptHandoff']);
+  assert.equal(f.writes,1);
+});
+
+test('a question after a local correction never reopens the old Jira proposal',async()=>{
+  const f=await setup();
+  let state;
+  const calls=[];
+  const room=makeRoom((action,args)=>{
+    calls.push(action);
+    return f.invoke('qa',args.version);
+  },s=>state=s,()=>{});
+  await room.checkHandoff();
+  const first=state.handoff;
+  room.accept('Wait, hold iOS.');
+  await room.accept('Relay, who owns it?');
+  await room.checkHandoff();
+  await room.checkHandoff(first);
+  assert.equal(state.handoff,null);
+  assert.deepEqual(calls,['readHandoff','meetingEvidence']);
+  assert.equal((await f.invoke()).acceptedAt,null);
+});
+
 test('acceptance disables a second click and pins the issue while the result is pending',async()=>{
   const f=await setup();
   let state,count=0;

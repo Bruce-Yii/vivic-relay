@@ -19,6 +19,10 @@ test('bundled Rovo action, meeting and panel share the same handoff across two a
     db.set(k,v);
   }};
   const requestJira=async(url,init)=>{
+    if(url.startsWith('/rest/api/3/issue/'+issue.id+'?fields=')){
+      assert.equal(init.method??'GET','GET');
+      return Response.json(issue);
+    }
     if(url==='/rest/api/3/mypermissions?issueKey='+issue.key+'&permissions=ADD_COMMENTS'){
       permissionChecks++;
       return Response.json({permissions:{ADD_COMMENTS:{havePermission:actor==='host'}}});
@@ -46,6 +50,11 @@ test('bundled Rovo action, meeting and panel share the same handoff across two a
   const mod={exports:{}};
   new Function('module','exports','require',code)(mod,mod.exports,requireHost);
   const {resolver,readRelayHandoff}=mod.exports;
+  const lookup=key=>resolver.createdIssueKey({context:{moduleKey:'relay-project',
+    extension:{project:{key}},accountId:actor},payload:{issueId:issue.id}});
+  assert.deepEqual(await lookup('PROJ'),{ok:true,key:issue.key});
+  assert.deepEqual(await lookup('OTHER'),{ok:false});
+  assert.equal(mutations,0);
   const context={extension:{issue:{key:issue.key}},accountId:actor};
   const call=(name,payload={})=>resolver[name]({context:{...context,accountId:actor},payload});
   const question={context:{jira:{issueKey:issue.key}}};

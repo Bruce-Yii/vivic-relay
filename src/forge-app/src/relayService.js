@@ -23,6 +23,19 @@ export async function meetingChoices(client, context) {
     .map(i=>({key:i.key,summary:String(i.fields?.summary || '').slice(0,100)}))};
 }
 
+// The native creation modal returns an ID, not a key. Re-read as the
+// viewer and never send a foreign project's key or fields to the picker.
+export async function createdIssueKey(client,context,payload) {
+  const id=payload?.issueId;
+  const project=resolveProjectKey(context?.extension?.project?.key);
+  if(context?.moduleKey!=='relay-project' || context.extension?.issue || !project ||
+     typeof id!=='string' || !/^[1-9][0-9]{0,18}$/.test(id))return {ok:false};
+  const issue=await client.getIssueRaw(id);
+  const key=resolveIssueKey(issue?.key);
+  return issue?.id===id && key && key===issue.key && key.startsWith(project+'-')
+    ? {ok:true,key} : {ok:false};
+}
+
 async function readSource(client,key) {
   if (!key) return null;
   const raw = await client.getIssueRaw(key);

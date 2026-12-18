@@ -294,3 +294,68 @@ test('adding a turn prevents navigation and never replaces the project lookup su
     assert.deepEqual(selected,project?['OPS-23']:[]);
   }
 });
+
+test('created item lookup checks the viewer, project and exact Jira ID before returning only the key',async()=>{
+  const {createdIssueKey}=await import('../src/relayService.js');
+  const context={moduleKey:'relay-project',extension:{project:{key:'OPS'}}};
+  const requests=[];
+  let issue={id:'10101',key:'OPS-8',fields:{summary:'private'}};
+  const client={getIssueRaw:async id=>{requests.push(id);return issue;}};
+  const lookup=(id,ctx=context)=>createdIssueKey(client,ctx,{issueId:id});
+  for(const bad of [null,10101,'','0','10101/other','OPS-8','-9','1?expand','1'.repeat(20)])
+    assert.deepEqual(await lookup(bad),{ok:false});
+  assert.deepEqual(await lookup('10101',{...context,moduleKey:'other'}),{ok:false});
+  assert.deepEqual(await lookup('10101',{...context,extension:{...context.extension,issue:{key:'OPS-9'}}}),{ok:false});
+  assert.deepEqual(requests,[]);
+  assert.deepEqual(await lookup('10101'),{ok:true,key:'OPS-8'});
+  assert.deepEqual(requests,['10101']);
+  for(const other of [{id:'10101',key:'OPS2-9'},{id:'10102',key:'OPS-8'},null]){
+    issue=other;
+    assert.deepEqual(await lookup('10101'),{ok:false});
+  }
+});
+
+test('native creation fills only a single verified key, leaving Open to the user',async()=>{
+  const {projectPicker}=await import('../src/live/app.js');
+  const elements={},$=id=>elements[id]??={textContent:'',value:'',focus(){}};
+  let close,reads=0;
+  const selected=[];
+  projectPicker($,'OPS',{ok:true,issues:[]},key=>selected.push(key),async cb=>{close=cb;},
+    async id=>{reads++;assert.equal(id,'10101');return {ok:true,key:'OPS-8'};});
+  for(const payload of [[],[{issueId:'1'},{issueId:'2'}],[{}]]){
+    await $('createIssue').onclick();
+    await close({payload});
+    assert.equal($('directKey').value,'');
+  }
+  assert.equal(reads,0);
+  await $('createIssue').onclick();
+  await close({payload:[{issueId:'10101'}]});
+  assert.equal(reads,1);
+  assert.equal($('directKey').value,'OPS-8');
+  assert.match($('lookupHelp').textContent,/Select Open/);
+  assert.deepEqual(selected,[]);
+  $('issues').options=[{value:'OPS-8'}];
+  $('lookup').onsubmit({preventDefault(){}});
+  assert.deepEqual(selected,['OPS-8']);
+});
+
+test('a late created key cannot replace typed text, a selected issue or a newer request',async()=>{
+  const {projectPicker}=await import('../src/live/app.js');
+  for(const action of ['edit','select','reopen','denied','foreign']){
+    const elements={},$=id=>elements[id]??={value:'',textContent:'',focus(){}};
+    let close;
+    const pending=Promise.withResolvers();
+    projectPicker($,'OPS',null,()=>{},async cb=>{close=cb;},()=>pending.promise);
+    await $('createIssue').onclick();
+    const reading=close({payload:[{issueId:'10101'}]});
+    if(action==='edit'){$('directKey').value='OPS-77';$('directKey').oninput();}
+    if(action==='select'){$('issues').value='OPS-88';$('issues').onchange();}
+    if(action==='reopen')await $('createIssue').onclick();
+    if(action==='denied')pending.reject(Error('denied'));
+    else pending.resolve({ok:true,key:action==='foreign'?'OTHER-1':'OPS-8'});
+    await reading;
+    assert.equal($('directKey').value,action==='edit'?'OPS-77':'');
+    if(['denied','foreign'].includes(action))assert.match($('lookupHelp').textContent,/new key/);
+    else assert.equal($('lookupHelp').textContent,'');
+  }
+});

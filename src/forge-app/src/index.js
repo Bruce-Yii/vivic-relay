@@ -1,5 +1,5 @@
 import {voiceLink,receive} from './voiceLink.js';
-import { relayReview, meetingIssue, meetingChoices, meetingEvidence, handoff, withdrawHandoff } from './relayService.js';
+import { relayReview, meetingIssue, meetingChoices, createdIssueKey, meetingEvidence, handoff, withdrawHandoff } from './relayService.js';
 import { kvs } from '@forge/kvs';
 import { relayBrief } from './relayBrief.js';
 /**
@@ -106,6 +106,7 @@ export const voiceIngress = request => receive(kvs,request);
 export const resolver = makeResolver({
   voiceLink: guard(req=>voiceLink(kvs,req)),
   meetingChoices: guard(req => meetingChoices(jiraClient(), req.context)),
+  createdIssueKey: guard(req => createdIssueKey(jiraClient(), req.context, req.payload)),
   meetingEvidence: guard(req => meetingEvidence(jiraClient(), meetingIssue(req.context, req.payload))),
   reviewRelay: guard(req => relayReview(jiraClient(), meetingIssue(req.context, req.payload), req.payload)),
   postRelay: guard(req => relayReview(jiraClient(), meetingIssue(req.context, req.payload), req.payload, true, kvs)),

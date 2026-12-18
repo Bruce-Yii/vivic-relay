@@ -2,6 +2,14 @@ import { meetingStream,readMeeting } from '../core/meeting.js';
 import { reviewGate } from '../core/relay.js';
 import { normalize } from '../vivic/turn.js';
 import { intent } from './dialogue.js';
+
+// A receiver can consult Jira before deciding. Once a proposal has been
+// spoken, even a later question cannot turn the room back into a receiver.
+export function canReadLatest(state) {
+  return !state.example && !state.receipt &&
+    state.turns.every(t=>!t.invalidates && ['question','ack','control'].includes(t.kind));
+}
+
 // The transcript stays in this window. Only a deliberately selected turn is sent
 // to the resolver. Currentness depends on the turn sequence, not string equality.
 export function makeRoom(invoke, render, interrupt, now=Date.now) {
@@ -208,8 +216,8 @@ export function makeRoom(invoke, render, interrupt, now=Date.now) {
   function checkHandoff(expected=null,reviewPosted=false){
     if(state.example || state.posting || state.reading || state.refreshing || state.checking || state.selected)return;
     const writing=expected!==null;
-    if(state.turns.length && (writing || (!state.receiptTurn && !(reviewPosted && state.receipt))))return;
-    const pinned=state.turns.length?state.receipt:null;
+    if(!canReadLatest(state) && (writing || (!state.receiptTurn && !(reviewPosted && state.receipt))))return;
+    const pinned=state.receipt;
     const before=deskChanges;
     if(writing && (!expected.canAccept || expected!==state.handoff))return;
     interrupt();

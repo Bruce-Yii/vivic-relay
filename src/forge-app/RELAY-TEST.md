@@ -2,7 +2,7 @@
 
 ## Try a release decision without a microphone
 
-The installation page is titled **Context Card for Jira**. Choose **Get app**. Production 2.26.0 includes **VIVIC Relay** and **Try read-only example**. No audio setup, external API key or test comment is required.
+The installation page is titled **Context Card for Jira**. Choose **Get app**. Production 2.28.0 includes **VIVIC Relay** and **Try read-only example**. No audio setup, external API key or test comment is required.
 
 1. In a Jira project open **VIVIC Relay** and choose a work item or enter its key and press **Open**. For a new project, see [Starting with an empty project](INSTALL.md#starting-with-an-empty-project). Alternatively open **VIVIC Relay meeting** under **More actions** on an issue. On narrow screens, look under **More** in the project navigation. Check the issue key before continuing.
 2. Select **Try read-only example**. The two example statements are scripted. Jira supplies the visible issue status, assignment and blockers. The first proposal covers Android and iOS at 25%.
@@ -20,6 +20,8 @@ After eight seconds waiting for the initial Jira connection or work item list, *
 ## One-person verification
 
 On the demo site we entered a 25% sandbox proposal in the issue action and corrected it to 5% with a 1% error limit. Only the correction was posted. The visible comment count went from one to two. The meeting read back the new comment. After the 2.26.0 upgrade, opening the same key from the project page returned the same ID and wording. Two additional typed turns there produced a corrected preview without a second post. The assignee was an application account, so this exercise stops before personal acceptance.
+
+On 2.27.0, asking about blockers before checking the proposal and asking about ownership afterwards preserved the same comment and text on the demo site. Entering a correction removed the old action. A further question did not restore it. Both original comments remained. The assigned account was an app, so personal acceptance was unavailable.
 
 Production 2.23.0 on the demo site passed step 1 from both entries with one visible Jira comment before and after the exercise. Both entries returned the same proposal ID in step 2. The issue panel showed the same wording as Jira and no acceptance button for an unassigned work item. An independent installation and acceptance by a second person still need verification.
 
@@ -71,7 +73,7 @@ Use two human accounts that can see the same test issue and blocking links. A di
 
 1. On an authorized test issue, the proposer checks the exact proposal and posts it. Compare the returned comment ID with the one in Jira. Verify that exactly one new comment appeared and that it contains only the final proposal. The proposer must have no acceptance action. If tracking is unavailable, inspect Jira before doing anything else. Do not post again to recover the receipt.
 2. The second user opens an empty meeting for that issue or the Relay issue panel and chooses **Check latest handoff**. Confirm the comment ID, proposal, current assignee and blocking links. Previous versions of the app did not index proposals.
-3. Only the assigned teammate who did not post the proposal should see **I accept this handoff**. This saves responsibility for this version in Forge. It does not authorize a rollout or post a Jira comment.
+3. As the recipient, try **What’s blocking us?** before **Check latest handoff**, then **Who owns it?**. Wait for the check to finish and compare the comment ID and proposal again. Questions preserve the current handoff. A new proposal or correction removes the earlier action from this meeting. Only the assigned teammate who did not post the proposal should see **I accept this handoff**. This saves responsibility for this version in Forge. It does not authorize a rollout or post a Jira comment.
 4. Both users should check again and see the same timestamp. Change the proposal or assignee on a test issue and check again. The old acceptance must not carry over. A newer comment, a different issue version, a visibility mismatch or a changed blocking link also requires a fresh review.
 5. In the offline demo, choose **Simulate acceptance as Sam**. After simulating a new proposal, clear the session and check again. Reloading the page resets all simulated data.
 
