@@ -28,10 +28,22 @@ const messages=[],commands=[];
 let stoppedAt;
 async function* frames(){
   const start=performance.now();
+  const lag=[];
   for(let pos=offset;pos<bytes.length;pos+=640){
-    await sleep(Math.max(0,start+(pos-offset)/32-performance.now()));
+    const due=start+(pos-offset)/32;
+    const remaining=due-performance.now();
+    // A zero-delay Windows timer still yields a scheduling tick. When
+    // late, feed queued frames directly, retaining every sample.
+    if(remaining>0)await sleep(remaining);
+    lag.push(Math.max(0,performance.now()-due));
     yield bytes.subarray(pos,pos+640);
   }
+  const end=lag.at(-1);
+  lag.sort((a,b)=>a-b);
+  console.error('PCM input lag ms', {
+    p95:Math.round(lag[Math.ceil(.95*lag.length)-1]),
+    max:Math.round(lag.at(-1)),end:Math.round(end)
+  });
 }
 globalThis.probeDesk={input:frames(),notify:m=>messages.push(m),end(){}};
 globalThis.probeLink={send(cmd,cue){
