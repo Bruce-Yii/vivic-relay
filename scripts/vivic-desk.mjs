@@ -4,7 +4,7 @@ import {createRequire} from 'node:module';
 import {readFileSync} from 'node:fs';
 import {once} from 'node:events';
 import {PassThrough} from 'node:stream';
-const {WebSocketServer}=createRequire(new URL('../work/vivic-live/vivic-live/package.json',import.meta.url))('ws');
+const {WebSocketServer}=createRequire(new URL('../work/vivic-live/ae2f295f2/package.json',import.meta.url))('ws');
 
 export async function openDesk(sender,{testClip,testSilent,onAudio}={}){
   const token=randomBytes(24).toString('hex');

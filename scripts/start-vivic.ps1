@@ -1,12 +1,33 @@
 param(
-  [ValidateSet('Demo','Desk','Mic','Check')][string]$Mode='Demo',
+  [ValidateSet('Demo','Desk','Mic','Check','InstallBase')][string]$Mode='Demo',
   [switch]$Consent
 )
 $ErrorActionPreference='Stop'
 Push-Location (Join-Path $PSScriptRoot '..')
 try {
+  if ($Mode -eq 'InstallBase') {
+    $commit='ae2f295f2839de48c97b878e172ff9683eecc11a'
+    $base='work/vivic-live/ae2f295f2'
+    if (!(Test-Path -LiteralPath $base)) {
+      git clone --filter=blob:none --no-checkout https://github.com/ECdison6227/vivic-live.git $base
+      if ($LASTEXITCODE) {throw 'Vivic clone failed'}
+      git -C $base sparse-checkout set src local test scripts web docs deploy probes
+      if ($LASTEXITCODE) {throw 'Sparse checkout failed'}
+      git -C $base checkout --detach $commit
+      if ($LASTEXITCODE) {throw 'Vivic checkout failed'}
+    }
+    if (!(Test-Path -LiteralPath "$base/.git") -or (git -C $base rev-parse HEAD) -ne $commit) {
+      throw "Unexpected checkout in $base. Existing files left in place."
+    }
+    git -C $base diff --quiet HEAD --
+    if ($LASTEXITCODE) {throw 'Local Vivic changes detected. Review before installing.'}
+    npm ci --prefix $base --ignore-scripts --no-audit --no-fund
+    if ($LASTEXITCODE) {throw 'Vivic dependency installation failed'}
+    Write-Host "Vivic Live $commit ready. Speech models are installed separately."
+    return
+  }
   if ($Mode -eq 'Mic' -and !$Consent) {throw 'Obtain consent from everyone and use -Mode Mic -Consent.'}
-  $files=@('work/vivic-url.txt','work/vivic-live/vivic-live/src/session.ts','work/vivic-live/vivic-live/node_modules/ws/package.json',
+  $files=@('work/vivic-url.txt','work/vivic-live/ae2f295f2/src/session.ts','work/vivic-live/ae2f295f2/node_modules/ws/package.json',
            'work/relay-hf/models--Systran--faster-whisper-base.en','work/sherpa-onnx-streaming-paraformer-bilingual-zh-en/encoder.int8.onnx')
   if ($Mode -in @('Demo','Check')) {$files+='work/relay-continuous/David-hey.wav'}
   foreach($file in $files){if(!(Test-Path -LiteralPath $file)){throw "Missing $file. See docs/RELAY-SPEECH-TEST.md."}}

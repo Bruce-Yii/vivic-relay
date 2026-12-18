@@ -1,5 +1,7 @@
 # VIVIC Relay 项目进度表
 
+**12 月 18 日晚更新**　会议台已接入 [Vivic Live ae2f295f2](https://github.com/ECdison6227/vivic-live/commit/ae2f295f2839de48c97b878e172ff9683eecc11a)。同一批 12 段回放里，新旧版均命中 9/9 条停止关键词，最终转写分类均为 8/9。会议台支持暂停和继续，附和不会解除主动暂停。Jira 接手确认途中发生改口时，旧回执不再覆盖变更提醒。以上为本地验证，线上版本和真实双账号验收单独跟踪。
+
 **2026 年 12 月 18 日快照** · [GitHub 仓库](https://github.com/Bruce-Yii/vivic-relay) · [比赛规则](https://codegeist2026.devpost.com/rules)
 
 | 产品研发 | 比赛交付 | Forge 开发版 | 团队交付目标（北京） | 官方截止（北京） |

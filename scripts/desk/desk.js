@@ -2,7 +2,7 @@ const $=id=>document.getElementById(id);
 const ws=new WebSocket('ws://'+location.host+'/'+document.querySelector('meta[name=desk]').content);
 const bars=Array.from({length:48},()=>$('meter').appendChild(document.createElement('i')));
 let ctx,stream,node,closed=false,ready=false,busy=false,muted=false,frames=0,turns=0,lastBeat=Date.now();
-let reply,hot=0,strong=0,quiet=0,near=false;
+let reply,hot=0,strong=0,quiet=0,near=false,paused=false;
 const clips=new Map();
 function report(phase){
   $('playback').textContent='Jira summary · '+phase;
@@ -15,9 +15,17 @@ function cancelReply(){
   previous.source?.stop();
   report('cancelled');
 }
+function pauseReply(){
+  if(!reply?.source)return;
+  const src=reply.source;
+  reply.offset+=ctx.currentTime-reply.start;
+  reply.source=null;
+  src.stop();
+  report('paused');
+}
 function playReply(){
   const item=reply;
-  if(!item || !item.buffer || item.source || near || closed)return;
+  if(!item || !item.buffer || item.source || near || paused || closed)return;
   if(ctx.currentTime-item.received>9){cancelReply();return;}
   const src=item.source=ctx.createBufferSource();
   src.buffer=item.buffer;
@@ -96,7 +104,7 @@ async function summary(name){
   item.buffer=await clips.get(name);
   if(item!==reply)return;
   if(!item.buffer){reply=null;report('failed');return;}
-  if(near)report('held');else playReply();
+  if(near||paused)report('held');else playReply();
 }
 // Yield the floor before transcription. An acknowledgment can resume the
 // untouched suffix. A confirmed takeover permanently discards it.
@@ -117,15 +125,9 @@ function detect(data){
   if(quiet>=4)strong=0;
   if(!near && hot>=5 && strong>=2){
     near=true;
-    if(reply?.source){
-      const src=reply.source;
-      reply.offset+=ctx.currentTime-reply.start;
-      reply.source=null;
-      src.stop();
-      report('paused');
-    }
+    pauseReply();
   }
-  if(near && quiet>=170){near=false;cancelReply();}
+  if(near && quiet>=170){near=false;if(!paused)cancelReply();}
 }
 function buttons(){
   $('start').disabled=!ready||busy||!$('consent').checked;
@@ -156,7 +158,11 @@ ws.onclose=()=>stop('Local sender disconnected.');
 ws.onmessage=({data})=>{
   const event=JSON.parse(data);
   if(event.ended){stop(event.ended);return;}
-  if(event.cancel){near=false;hot=strong=0;cancelReply();}
+  if(event.cancel){paused=near=false;hot=strong=0;cancelReply();}
+  if(typeof event.paused==='boolean'){
+    paused=event.paused;near=false;hot=strong=0;
+    if(paused)pauseReply();else playReply();
+  }
   if(event.resume){near=false;hot=strong=0;playReply();}
   if(event.clip)void summary(event.clip);
   if(event.ready){

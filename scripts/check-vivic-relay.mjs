@@ -1,6 +1,6 @@
 // Optional upstream contract probe. No real microphone, Jira, model or external request.
 import assert from 'node:assert/strict';
-import {harness,llmText} from '../work/vivic-live/vivic-live/test/helpers.ts';
+import {harness,llmText} from '../work/vivic-live/ae2f295f2/test/helpers.ts';
 import {meetingStream,readMeeting} from '../src/forge-app/src/core/meeting.js';
 import {reviewGate} from '../src/forge-app/src/core/relay.js';
 

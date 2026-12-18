@@ -324,3 +324,32 @@ test('a receipt returning after new speech cannot bring back an earlier proposal
   assert.equal(state.turns.length,1);
   assert.equal(state.refreshing,false);
 });
+
+test('a Vivic correction during acceptance retires the earlier receipt even if Jira finishes later',async()=>{
+  for(const confirmed of [true,false]){
+    const f=await setup(), delayed=Promise.withResolvers();
+    let state,writes=0;
+    const room=makeRoom((op,args)=>{
+      if(op==='readHandoff')return f.invoke();
+      assert.equal(op,'acceptHandoff');
+      writes++;
+      return delayed.promise;
+    },s=>state=s,()=>{});
+    await room.checkHandoff();
+    const previous=state.handoff;
+    const pending=room.checkHandoff(previous);
+    room.deskRevision();
+    await room.checkHandoff(previous);
+    assert.equal(writes,1);
+    assert.equal(state.posting,true);
+    if(confirmed)delayed.resolve(await f.invoke('qa',previous.version));
+    else delayed.reject(Error('lost response'));
+    await pending;
+    assert.equal(state.handoff,null);
+    assert.equal(state.evidence,null);
+    assert.equal(state.posting,false);
+    assert.equal(state.accepting,false);
+    assert.match(state.notice,confirmed?/earlier proposal/:/unconfirmed/);
+    assert.match(state.notice,/Restate/);
+  }
+});

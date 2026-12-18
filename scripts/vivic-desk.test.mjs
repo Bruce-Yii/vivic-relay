@@ -139,3 +139,41 @@ test('revoking consent while the permission dialog is pending closes a late stre
   assert.equal(f.stops,1);
   assert.deepEqual(f.packets,['end']);
 });
+
+test('explicit pause survives a delayed Jira clip and acknowledgments until explicit resume',async()=>{
+  const f=setup();
+  f.ui('consent').checked=true;
+  await f.ui('start').onclick();
+  f.receive({paused:true});
+  f.receive({clip:'app'});
+  await flush();
+  f.receive({resume:true});
+  assert.deepEqual(f.actions,[]);
+  f.receive({paused:false});
+  f.advance(.4);
+  f.receive({paused:true});
+  f.receive({resume:true});
+  assert.deepEqual(f.actions,['start','stop']);
+  f.receive({paused:false});
+  assert.match(f.ui('playback').textContent,/resumed/);
+  f.receive({paused:true});
+  f.advance(10);
+  f.receive({paused:false});
+  assert.deepEqual(f.actions,['start','stop','start','stop']);
+  assert.match(f.ui('playback').textContent,/cancelled/);
+});
+
+test('changing the question discards a paused answer',async()=>{
+  const f=setup();
+  f.ui('consent').checked=true;
+  await f.ui('start').onclick();
+  f.receive({clip:'app'});
+  await flush();
+  f.receive({paused:true});
+  f.receive({cancel:true});
+  f.receive({paused:false});
+  assert.deepEqual(f.actions,['start','stop']);
+  f.receive({clip:'person'});
+  await flush();
+  assert.deepEqual(f.actions,['start','stop','start']);
+});

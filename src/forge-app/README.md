@@ -11,7 +11,7 @@ the complete handoff. The assignee must be different from the person posting the
 
 | Part | State |
 |---|---|
-| Card engine (pure logic) | Done, 344 tests passing |
+| Card engine (pure logic) | Done, 345 tests passing |
 | Jira client + service layer | Done, tested against a fake client |
 | Issue panel (UI Kit 2) | Done, and rendered on a live Jira site (verified 2026-12-17) |
 | Rovo agent | Readiness and handoff questions tested in Rovo chat. Live checks covered two issues without a verified receipt. Acceptance with two accounts was simulated. |
@@ -55,7 +55,7 @@ src/forge-app/
 │   └── frontend/index.jsx    # UI Kit 2 issue panel
 ├── skills/context-card-briefing/SKILL.md
 ├── resources/agent/prompts/agent-prompt.md
-├── tests/                    # 344 tests: core, service, manifest, frontend, demo data
+├── tests/                    # 345 tests: core, service, manifest, frontend, demo data
 ├── scripts/verify.mjs        # one command, no Atlassian login needed
 ├── INSTALL.md                # judge-facing install + test guide
 ├── SUBMISSION.md             # Devpost copy
@@ -78,7 +78,7 @@ backend entry and the JSX panel with esbuild. It needs no Atlassian account.
 
 ```
 ▶ unit + manifest + frontend tests
-ℹ pass 344   ℹ fail 0
+ℹ pass 345   ℹ fail 0
 ▶ syntax check every backend module
 ▶ bundle the backend entry
 ▶ bundle the UI Kit panel

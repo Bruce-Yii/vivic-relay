@@ -12,8 +12,11 @@ import {setTimeout as sleep} from 'node:timers/promises';
 import {readFileSync,writeFileSync,mkdirSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import assert from 'node:assert/strict';
-import {loadConfig} from '../work/vivic-live/vivic-live/src/config.ts';
-import {RealtimeSession} from '../work/vivic-live/vivic-live/src/session.ts';
+const revision=process.env.RELAY_VIVIC_BASELINE==='1'?'vivic-live':'ae2f295f2';
+const {loadConfig}=await import(`../work/vivic-live/${revision}/src/config.ts`);
+const {RealtimeSession}=await import(`../work/vivic-live/${revision}/src/session.ts`);
+const {LocalStreamingAsr}=await import(`../work/vivic-live/${revision}/src/providers/localSpeech.ts`);
+const fastControl=revision==='vivic-live'?null:(await import(`../work/vivic-live/${revision}/src/controls.ts`)).classifyFastControl;
 import {likelyReply,shouldRevise} from './vivic-floor.mjs';
 import {makeRoom} from '../src/forge-app/src/live/room.js';
 import {readMeeting} from '../src/forge-app/src/core/meeting.js';
@@ -81,26 +84,36 @@ try{
   await once(silence,'listening');
   const cfg=loadConfig({LIVE_LLM_PROFILE:'sglang',LIVE_LLM_BASE_URL:'http://127.0.0.1:'+silence.address().port+'/v1',
     LIVE_LLM_MODEL:'relay-silent',LIVE_LLM_PROBE_MODEL:'0',
+    // Jira summaries play in the desk, never in the upstream TTS session.
+    LIVE_FAST_CONTROLS:'off',LIVE_SPECULATIVE_MODE:'off',
     LOCAL_TTS_URL:'http://127.0.0.1:'+silence.address().port,LOCAL_ASR_URL:ready,LIVE_USAGE_LOG:devNull});
   assert.equal(cfg.asr.provider,'local');
   const start=performance.now(),elapsed=()=>Math.round(performance.now()-start);
   let state,partial=0,sent=0;
   const rows=[],events=[],errors=[],requests=[];
+  let finalEnd=0,stopAt=0;
+  const superseded=()=>finalEnd>0 && finalEnd<stopAt;
   const room=makeRoom(async action=>{
     assert.equal(action,'meetingEvidence');
+    if(superseded())return {ok:false};
     requests.push(state.query?.topic);
-    if(sender)sender.send(state.query.topic,desktop?clip=>desk.notify({clip}):undefined);
+    const request=++generation;
+    if(sender)sender.send(state.query.topic,desktop?clip=>{
+      if(request===generation && !desk.ended && elapsed()<replyUntil)desk.notify({clip});
+    }:undefined);
     else console.error('Read requested, Jira is disconnected');
     return {ok:false};
   },s=>state=s,()=>{});
   let pendingReply=false,interrupted=false,replyUntil=0;
-  let fastStop=false,questionAt=0;
+  let fastStop=false,questionAt=0,generation=0,paused=false;
   if(keyword){
     const detected=(at,kind)=>{
       if(!Number.isFinite(at)||desk?.ended||sent/32-at>(kind==='keyword'?300:1800))return;
       if(timing)console.error('Timing',Date.now(),kind,at,sent/32);
       if(!desktop || !pendingReply || at<=questionAt || elapsed()>=replyUntil || fastStop)return;
       // Only yield the floor. Keep the original words for the final transcript.
+      generation++;
+      stopAt=at;
       fastStop=interrupted=true;
       desk.notify({cancel:true,partial:'Stop detected'});
       sender.send('stop');
@@ -130,7 +143,8 @@ try{
         desk?.notify({partial:e.data.text});
         partial++;
         if(duplex)trace.push({ms:elapsed(),partial:e.data.text,replyBytes});
-        if(pendingReply && elapsed()<replyUntil && !interrupted && /^(?:wait|stop|pause|hold on|actually|who|what|hey relay)\b/i.test(e.data.text.trim())){
+        if(pendingReply && elapsed()<replyUntil && !interrupted && /^(?:wait|stop|hold on|actually|who|what|hey relay)\b/i.test(e.data.text.trim())){
+          generation++;
           interrupted=true;
           desk?.notify({cancel:true});
           if(timing)console.error('Timing',Date.now(),'interrupt',sent/32);
@@ -146,25 +160,52 @@ try{
       }
       if(desktop && events.length>=200){desk.end('200 turns reached. Reconnect for a new meeting.');return;}
       events.push(e);
+      if(desktop && pendingReply && !interrupted && elapsed()<replyUntil){
+        const intent=fastControl?.(e.data.text,{speaking:!paused,paused,runningDelegations:0,autoEndCall:false});
+        if(intent==='pause_output'||intent==='resume_output'){
+          paused=intent==='pause_output';
+          desk.notify({paused,text:e.data.text,label:paused?'Playback paused':'Resume requested'});
+          return;
+        }
+      }
       if(duplex && !rows.length)respond=true;
       room.accept(e.data.text);
       const row={ms:elapsed(),audioMs:sent/32,partial,text:e.data.text,kind:state.turns[0]?.kind,topic:state.query?.topic};
-      if(desktop)desk.notify(row.kind==='ack'&&!fastStop?{resume:true}:{cancel:true});
+      // Whisper can finish an earlier question after a later spoken Stop.
+      // Preserve its transcript without starting another Jira read or clip.
+      if(superseded()){
+        if(shouldRevise(row.text,row.kind))sender?.send('revise');
+        desk.notify({text:row.text,label:row.kind==='question'?'Question cancelled':row.kind});
+        return;
+      }
+      if(desktop){
+        if(row.kind==='ack'&&!fastStop)desk.notify({resume:true});
+        else{
+          paused=false;
+          if(state.query?.index!==state.turns[0]?.index)generation++;
+          desk.notify({cancel:true});
+        }
+      }
       if(row.kind==='control' && !fastStop)sender?.send('stop');
       if(shouldRevise(row.text,row.kind))sender?.send('revise');
       if(state.query?.index===state.turns[0]?.index){replyUntil=elapsed()+15000;questionAt=sent/32;}
       if(row.kind!=='ack')pendingReply=!!row.topic;
       if(fastStop && state.query?.index!==state.turns[0]?.index)pendingReply=false;
-      const playbackControl=fastStop && row.kind==='ack';
+      const playbackControl=fastStop && ['ack','statement'].includes(row.kind);
       interrupted=fastStop=false;
       rows.push(row);
       if(timing)console.error('Timing',Date.now(),'final',row.kind,row.topic??'-',sent/32);
       if(!stdin)console.error(JSON.stringify(row));
-      if(desktop)desk.notify({text:row.text,label:playbackControl?'Stop detected during acknowledgment':
+      if(desktop)desk.notify({text:row.text,label:playbackControl?'Playback stopped · Check transcript':
         state.query?.index===state.turns[0]?.index?'Jira · '+row.topic:row.kind});
       if(stdin&&!mic&&!desktop)process.stdout.write(JSON.stringify(e)+'\n');
     }
-  });
+  },desktop?{createAsr(c,provider){
+    assert.equal(provider,'local');
+    const recognizer=new LocalStreamingAsr(c.localUrl);
+    recognizer.on('utterance',u=>{if(u.definite)finalEnd=u.endMs;});
+    return recognizer;
+  }}:{});
   session.onText(JSON.stringify({action:'attach_session',delegation:{type:'client'}}));
   const push=frame=>{
     sent+=frame.length;

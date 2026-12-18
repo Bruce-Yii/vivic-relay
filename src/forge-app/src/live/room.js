@@ -5,7 +5,7 @@ import { intent } from './dialogue.js';
 // The transcript stays in this window. Only a deliberately selected turn is sent
 // to the resolver. Currentness depends on the turn sequence, not string equality.
 export function makeRoom(invoke, render, interrupt, now=Date.now) {
-  let stream = meetingStream(), seq = 0;
+  let stream = meetingStream(), seq = 0, deskChanges = 0;
   const guard = reviewGate();
   let state;
   function set(patch) { state = {...state,...patch}; render(state); }
@@ -142,6 +142,7 @@ export function makeRoom(invoke, render, interrupt, now=Date.now) {
     });
   }
   function deskRevision(){
+    deskChanges++;
     // Only a revision signal crosses the pairing. The replacement wording
     // stays on the desk until someone restates it in this room.
     const turns=state.turns.map(t=>t.invalidates && !t.replacedBy ? {...t,replacedBy:'desk'} : t);
@@ -192,12 +193,22 @@ export function makeRoom(invoke, render, interrupt, now=Date.now) {
   function checkHandoff(expected=null){
     if(state.example || state.posting || state.reading || state.refreshing || state.checking || state.selected)return;
     const writing=expected!==null;
+    const before=deskChanges;
     if(writing && (!expected.canAccept || expected!==state.handoff))return;
     interrupt();
     set({handoff:null,reading:true,accepting:writing,posting:writing,query:null,followUntil:0,error:'',notice:''});
     return guard.run(()=>writing?invoke('acceptHandoff',{version:expected.version}):invoke('readHandoff',{}),result=>{
       const valid=result?.ok && result.version && result.plan && result.sourceId &&
         (!writing || (result.acceptedAt && result.version===expected.version));
+      // A pending acceptance may already have committed for the earlier plan.
+      // Keep the write locked until it settles, then retire the stale receipt.
+      if(writing && before!==deskChanges){
+        set({handoff:null,reading:false,accepting:false,posting:false,
+          evidence:null,observedAt:null,sourceId:null,sourceError:'',
+          notice:(valid?'Acceptance recorded for the earlier proposal.':'Acceptance unconfirmed. Check Jira before retrying.')+
+            ' Vivic Live reported a change. Restate and review the new plan.'});
+        return;
+      }
       const verified=result?.evidence && result.sourceId;
       set({handoff:valid?result:null,reading:false,accepting:false,posting:false,
         evidence:verified?result.evidence:null,observedAt:verified?Date.now():null,sourceId:verified?result.sourceId:null,

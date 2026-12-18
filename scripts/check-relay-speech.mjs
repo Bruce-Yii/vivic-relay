@@ -2,7 +2,7 @@
 // The Vivic harness supplies the provider boundary, not the transcript.
 import {readFileSync,writeFileSync,mkdirSync} from 'node:fs';
 import assert from 'node:assert/strict';
-import {harness,llmText} from '../work/vivic-live/vivic-live/test/helpers.ts';
+import {harness,llmText} from '../work/vivic-live/ae2f295f2/test/helpers.ts';
 import {makeRoom} from '../src/forge-app/src/live/room.js';
 import {answer} from '../src/forge-app/src/live/dialogue.js';
 const continuous=process.argv.includes('--continuous');

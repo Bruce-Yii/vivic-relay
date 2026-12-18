@@ -1,5 +1,6 @@
 """Vivic local ASR protocol. Paraformer partials, English Whisper finals."""
 import asyncio
+import os
 import json
 import re
 import sys
@@ -11,7 +12,8 @@ from faster_whisper.vad import get_speech_timestamps, VadOptions
 from overlap_stop import overlap_stop
 
 root = Path(__file__).resolve().parents[1] / "work"
-sys.path.insert(0, str(root / "vivic-live/vivic-live/local"))
+revision = "vivic-live" if os.getenv("RELAY_VIVIC_BASELINE") == "1" else "ae2f295f2"
+sys.path.insert(0, str(root / "vivic-live" / revision / "local"))
 from asr_server import build
 
 model = build(str(root / "sherpa-onnx-streaming-paraformer-bilingual-zh-en"), 3, 450)
