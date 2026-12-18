@@ -4,8 +4,9 @@ The six replay speakers and validation speakers are excluded by speaker ID.
 """
 from pathlib import Path
 import sys
+causal="--causal" in sys.argv
 double="--double" in sys.argv
-mixed=double or "--mixed" in sys.argv
+mixed=causal or double or "--mixed" in sys.argv
 context="--context" in sys.argv
 import hashlib, io, zipfile
 import numpy as np
@@ -34,7 +35,7 @@ for p in sorted(z.namelist()):
 # Mix non-command meeting phrases as negatives, including acknowledgments.
 from scipy.signal import resample_poly
 neg=[]
-for path in (root/'work/relay-speech').glob('*.wav'):
+for path in sorted((root/'work/relay-speech').glob('*.wav')):
     if path.stem.endswith('-7'):continue
     wav,rate=sf.read(path)
     neg.append(resample_poly(wav,16000,rate))
@@ -49,6 +50,21 @@ def batch(g,n):
         x[i,s:s+len(a)]+=v*a[:12800-s]
     for i,k in enumerate(y):
         start=rng.integers(0,5200)
+        if causal:
+            # Teach the trailing window to recognize a partial word while
+            # the other person is still talking. Randomize both onsets.
+            y[i]=int(rng.random()<.44)
+            start=rng.integers(2000,7700)
+            if not y[i] and rng.random()<.22:
+                a=neg[rng.integers(len(neg))]
+                t=rng.integers(-7000,max(1,len(a)-3000))
+                if t<0:a=np.pad(a,(-t,0));t=0
+                x[i,:len(a[t:t+12800])]=a[t:t+12800]
+            else:
+                put(i,int(y[i]),start,rng.uniform(.45,1.15))
+            if rng.random()<.83:
+                put(i,2 if rng.random()<.8 else 0,start-rng.integers(-800,4801),rng.uniform(.35,1.2))
+            continue
         if double:
             # Learn whether a second word is present under "yes". The
             # negative class includes another concurrent non-control word.
@@ -117,5 +133,5 @@ for step in range(last+1):
             p=net(val).softmax(1)[:,1]
             print(step, (p[targets==1]>.85).float().mean().item(),(p[targets!=1]>.85).float().mean().item(),flush=True)
         if step==last or (mixed and step in (600,1000)):
-            torch.onnx.export(net,x[:1],str(root/'work'/(f'stop-double-{step}.onnx' if double else f'stop-mixed-{step}.onnx' if mixed else 'stop-context.onnx' if context else 'stop.onnx')),opset_version=17,dynamo=False)
+            torch.onnx.export(net,x[:1],str(root/'work'/(f'stop-causal-{step}.onnx' if causal else f'stop-double-{step}.onnx' if double else f'stop-mixed-{step}.onnx' if mixed else 'stop-context.onnx' if context else 'stop.onnx')),opset_version=17,dynamo=False)
 

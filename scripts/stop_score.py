@@ -7,6 +7,8 @@ opt=ort.SessionOptions()
 opt.intra_op_num_threads=1
 model=ort.InferenceSession(str(Path(__file__).with_name('stop.onnx')),opt,providers=['CPUExecutionProvider'])
 context=ort.InferenceSession(str(Path(__file__).with_name('stop-context.onnx')),opt,providers=['CPUExecutionProvider'])
+causal=ort.InferenceSession(str(Path(__file__).with_name('stop-causal.onnx')),opt,providers=['CPUExecutionProvider'])
+mixed=ort.InferenceSession(str(Path(__file__).with_name('stop-mixed.onnx')),opt,providers=['CPUExecutionProvider'])
 def probability(model,x):
     logits=model.run(None,{model.get_inputs()[0].name:x})[0][0]
     p=np.exp(logits-logits.max())
@@ -15,7 +17,13 @@ def probability(model,x):
 def score(samples):
     x=features(samples.reshape(-1,12800).astype('float32'))
     # Reject meeting phrases which resemble a standalone stop command.
-    return min(probability(model,x),1.35*probability(context,x))
+    meeting=probability(context,x)
+    ordinary=min(probability(model,x),1.35*meeting)
+    if ordinary>.90:return ordinary
+    # Partial-word detection runs independently of transcription. Require
+    # confirmation by a second network trained on complete mixed words.
+    if meeting>.5 and probability(causal,x)>.98 and probability(mixed,x)>.90:return 1.
+    return ordinary
 
 def detect(stream):
     buf=np.zeros(12800,dtype='float32')

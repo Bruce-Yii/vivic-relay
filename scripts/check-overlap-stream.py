@@ -7,7 +7,8 @@ root=Path(__file__).resolve().parents[1]
 work=root/'work'
 if 'holdout' in globals():
     cases=holdout
-    assert len(cases)==30 and all(len(case)==48000 for case in cases)
+    assert len(cases) in (12,30) and all(len(case)==48000 for case in cases)
+    pairs=len(cases)//2
 else:
     if not (work/'room-missed.wav').exists():
         subprocess.run([sys.executable,'scripts/check-stop-holdout.py','--replay'],check=True,cwd=root)
@@ -48,8 +49,10 @@ with subprocess.Popen(['node','scripts/vivic-stream.mjs','--stdin','--timing','-
         delays={}
         for index,row in zip(indices,actions):
             delays.setdefault(index,int(row[4])-3000*index-400)
-        missed=sorted(set(range(15))-set(indices))
-        false_hits=[i-15 for i in indices if i>=15]
-        print('overlap',15-len(missed),'/ 15, missed',missed)
+        missed=sorted(set(range(pairs))-set(indices))
+        false_hits=[i-pairs for i in indices if i>=pairs]
+        print('overlap',pairs-len(missed),'/',pairs,'missed',missed)
         print('yes-only triggers',false_hits,'duplicates',len(indices)-len(delays))
-        print('first event from stop onset, stream ms',{k:v for k,v in delays.items() if k<15})
+        matched={k:v for k,v in delays.items() if k<pairs}
+        print('first event from stop onset, stream ms',matched)
+        if matched:print('median ms',np.median(list(matched.values())))

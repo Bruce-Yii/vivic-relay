@@ -23,16 +23,25 @@ export function makeRoom(invoke, render, interrupt, now=Date.now) {
   // meeting text, and never create or authorize a comment preview.
   function refresh() {
     if (state.posting || state.checking || state.refreshing || state.reading) return;
-    set({refreshing:true,sourceError:''});
-    return guard.run(()=>invoke('meetingEvidence',{}),result=>{
+    // A teammate can accept in Forge storage without changing the Jira issue.
+    // Re-read the displayed receipt, pin its version and retire the old button.
+    const pinned=state.handoff;
+    const sequence=seq;
+    set({refreshing:true,sourceError:'',handoff:null});
+    return guard.run(()=>invoke(pinned?'readHandoff':'meetingEvidence',{}),result=>{
       const ok=result?.ok && result.sourceId && result.evidence;
-      const patch={refreshing:false,evidence:ok?result.evidence:null,observedAt:ok?Date.now():null,
-        sourceError:ok?'':'Jira evidence unavailable. Refresh to try again.'};
+      const visible=(ok || pinned) && result?.sourceId && result.evidence;
+      const patch={refreshing:false,evidence:visible?result.evidence:null,observedAt:visible?Date.now():null,
+        sourceError:visible?'':'Jira evidence unavailable. Refresh to try again.'};
       if (state.query && (!ok || state.sourceId!==result.sourceId)) interrupt();
-      patch.sourceId=ok?result.sourceId:null;
-      if(state.handoff && patch.sourceId!==state.handoff.sourceId){
-        patch.handoff=null;
-        patch.notice='Handoff needs a fresh check.';
+      patch.sourceId=visible?result.sourceId:null;
+      if(pinned && seq===sequence){
+        if(ok && pinned.version===result.version && result.sourceId===pinned.sourceId &&
+           result.plan===pinned.plan && result.commentId===pinned.commentId){
+          patch.handoff={...result,canAccept:!!result.canAccept && !result.acceptedAt};
+        }else{
+          patch.notice='Handoff needs a fresh check. Check the latest Jira comment and permissions.';
+        }
       }
       if (state.checked && (!ok || state.checked.sourceId!==result.sourceId)) {
         interrupt();

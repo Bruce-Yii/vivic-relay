@@ -7,7 +7,7 @@ from overlap_stop import overlap_stop
 data=runpy.run_path(str(Path(__file__).with_name('check-stream-overlap.py')))
 z,word=data['z'],data['word']
 seen=set('004ae714 00f0204f 012c8314 b87bdb22 97f4c236 563aa4e6'.split())
-def take(label):
+def take(label,count=15):
     out=[]
     for p in sorted(z.namelist()):
         if not p.startswith('mini_speech_commands/'+label+'/') or not p.endswith('.wav'):continue
@@ -15,17 +15,23 @@ def take(label):
         if who in seen or int(hashlib.sha1(who.encode()).hexdigest()[:4],16)%10:continue
         seen.add(who)
         out.append(word(p.split('/',1)[1]))
-        if len(out)==15:return out
+        if len(out)==count:return out
     raise ValueError('insufficient speakers')
 if '--full' in sys.argv:
     decode=runpy.run_path(str(Path(__file__).with_name('vivic-asr.py')))['decode']
-extra='--extra' in sys.argv
+reserved='--reserved' in sys.argv
+extra=reserved or '--extra' in sys.argv
+size=6 if reserved else 15
 stream_cases=[] if '--stream' in sys.argv else None
 if stream_cases is not None and not extra:
     raise SystemExit('Use --extra --stream for the speaker-disjoint replay')
 if extra:
     # Consume the entire original regression cohort before reserving new pairs.
     for kind in ('stop','yes','stop','yes','left'):take(kind)
+    # Skip the previous 15 pairs even when testing the new cohort alone.
+    if reserved:
+        take('stop')
+        take('yes')
     if '--replay' in sys.argv:raise SystemExit('Generate regression fixtures without --extra')
 for label in (['overlap','yes'] if extra else ['stop','yes','overlap','other']):
 
@@ -33,8 +39,8 @@ for label in (['overlap','yes'] if extra else ['stop','yes','overlap','other']):
         # The same partners alone test false positives.
         words=others
     else:
-        words=take({'overlap':'stop','other':'left'}.get(label,label))
-    others=take('yes') if label=='overlap' else None
+        words=take({'overlap':'stop','other':'left'}.get(label,label),size)
+    others=take('yes',size) if label=='overlap' else None
     hits=[]; fallback=0; repaired=[]
     if label=='overlap' and '--replay' in sys.argv:
         import soundfile as sf

@@ -43,11 +43,11 @@ function matchesPlayback(pcm,reference,end){
   const first=Math.max(0,end-12000);
   if(first>last)return false;
   let peak=0,best=first,energy=0;
-  for(let j=0;j<320;j+=4)energy+=pcm[j]*pcm[j];
+  for(let j=0;j<320;j+=8)energy+=pcm[j]*pcm[j];
   if(!energy)return false;
-  for(let i=first;i<=last;i+=4){
+  for(let i=first;i<=last;i++){
     let dot=0,power=0;
-    for(let j=0;j<320;j+=4){
+    for(let j=0;j<320;j+=8){
       const sample=reference[i+j];
       power+=sample*sample;
       dot+=sample*pcm[j];
@@ -55,6 +55,7 @@ function matchesPlayback(pcm,reference,end){
     if(power>0 && dot*dot>peak*power){peak=dot*dot/power;best=i;}
   }
   if(peak<energy*.35)return false;
+  let aligned=-1,fit=0,gain=0;
   for(let i=Math.max(first,best-3);i<=Math.min(last,best+3);i++){
     let dot=0,power=0,input=0;
     for(let j=0;j<320;j++){
@@ -64,6 +65,27 @@ function matchesPlayback(pcm,reference,end){
       input+=pcm[j]*pcm[j];
     }
     if(dot*dot>.82*power*input)return true;
+    if(power>0 && dot*dot>fit*power*input){
+      aligned=i;fit=dot*dot/(power*input);gain=dot/power;
+    }
+  }
+  // A wall reflection can spoil the single-path match. Only veto the
+  // local pause if another delayed copy explains the residual as well.
+  if(fit<.50)return false;
+  const residual=new Float32Array(320);
+  let residualPower=0;
+  for(let j=0;j<320;j++){
+    residual[j]=pcm[j]-gain*reference[aligned+j];
+    residualPower+=residual[j]*residual[j];
+  }
+  for(let lag=16;lag<=Math.min(768,aligned);lag++){
+    let dot=0,power=0;
+    for(let j=0;j<320;j++){
+      const sample=reference[aligned-lag+j];
+      power+=sample*sample;
+      dot+=sample*residual[j];
+    }
+    if(dot*dot>.80*power*residualPower)return true;
   }
   return false;
 }

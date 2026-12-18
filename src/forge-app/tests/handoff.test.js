@@ -260,3 +260,67 @@ test('only one window can post a reviewed revision, including when the Jira repl
     assert.equal(writes,1);
   }
 });
+
+test('refresh observes another account accepting without a Jira edit or a second write', async()=>{
+  const f=await setup(), calls=[];
+  let state;
+  const room=makeRoom(action=>{calls.push(action);return f.invoke('host');},s=>state=s,()=>{});
+  await room.checkHandoff();
+  const first=state.handoff;
+  assert.equal(first.acceptedAt,null);
+  const accepted=await f.invoke('qa',first.version);
+  assert.equal(accepted.sourceId,first.sourceId);
+  await room.refresh();
+  assert.equal(state.handoff.acceptedAt,accepted.acceptedAt);
+  assert.equal(state.handoff.canAccept,false);
+  assert.deepEqual(calls,['readHandoff','readHandoff']);
+  assert.equal(f.writes,1);
+});
+
+test('refresh invalidates the old accept button and never selects a replacement on its own',async()=>{
+  const f=await setup(), calls=[];
+  let state;
+  const room=makeRoom(action=>{calls.push(action);return f.invoke();},s=>state=s,()=>{});
+  await room.checkHandoff();
+  const first=state.handoff;
+  assert.ok(first.canAccept);
+  f.comment.updated='2026-12-19T04:00:00Z';
+  const updating=room.refresh();
+  assert.equal(state.handoff,null);
+  await updating;
+  await room.checkHandoff(first);
+  assert.equal(state.handoff,null);
+  assert.match(state.notice,/fresh check/);
+  assert.deepEqual(calls,['readHandoff','readHandoff']);
+  await room.checkHandoff();
+  assert.notEqual(state.handoff.version,first.version);
+});
+
+test('handoff refresh clears obsolete proposals on reassignment and lost access',async()=>{
+  for(const lost of [false,true]){
+    const f=await setup();
+    let state;
+    const room=makeRoom(()=>f.invoke(),s=>state=s,()=>{});
+    await room.checkHandoff();
+    if(lost)f.client.getIssueRaw=async()=>{throw Error('403');};
+    else f.issue.fields.assignee={accountId:'new',displayName:'Taylor'};
+    await room.refresh();
+    assert.equal(state.handoff,null);
+    if(lost)assert.equal(state.evidence,null);
+    else assert.equal(state.evidence.assignee,'Taylor');
+  }
+});
+
+test('a receipt returning after new speech cannot bring back an earlier proposal',async()=>{
+  const f=await setup(), delayed=Promise.withResolvers();
+  let state,reads=0;
+  const room=makeRoom(()=>++reads===1?f.invoke():delayed.promise,s=>state=s,()=>{});
+  await room.checkHandoff();
+  const updating=room.refresh();
+  room.accept('Wait, hold both platforms.');
+  delayed.resolve(await f.invoke());
+  await updating;
+  assert.equal(state.handoff,null);
+  assert.equal(state.turns.length,1);
+  assert.equal(state.refreshing,false);
+});
