@@ -259,6 +259,34 @@ test('empty or failed Jira search still accepts scoped keys and keeps cancellati
   }
 });
 
+test('an empty, out-of-project or locked dropdown cannot clear a meeting',async()=>{
+  const {projectPicker}=await import('../src/live/app.js');
+  const elements={},$=id=>elements[id]??={};
+  const selected=[];
+  projectPicker($,'OPS',{ok:true,issues:[]},key=>selected.push(key));
+  const menu=$('issues');
+  menu.options=[{value:''},{value:'OPS-4'},{value:'OPS-5'}];
+  $('directKey').value='OPS-4';
+  $('lookup').onsubmit({preventDefault(){}});
+  $('directKey').value='OPS-9';
+  for(const value of ['','OPS2-4','OPS-0','OPS-4']){
+    menu.value=value;
+    menu.onchange();
+    assert.equal(menu.value,'OPS-4');
+    assert.equal($('directKey').value,'OPS-9');
+    assert.deepEqual(selected,['OPS-4']);
+  }
+  menu.disabled=true;
+  menu.value='OPS-5';
+  menu.onchange();
+  assert.equal(menu.value,'OPS-4');
+  menu.disabled=false;
+  menu.value='OPS-5';
+  menu.onchange();
+  assert.deepEqual(selected,['OPS-4','OPS-5']);
+  assert.equal($('directKey').value,'');
+});
+
 test('project picker keeps direct lookup when Jira cannot open its creation dialog',async()=>{
   const {projectPicker}=await import('../src/live/app.js');
   const elements={},$=id=>elements[id]??={};

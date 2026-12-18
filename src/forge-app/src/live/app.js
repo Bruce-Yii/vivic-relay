@@ -50,7 +50,11 @@ export function projectPicker($, project, result, choose, createIssue, resolveCr
     'Enter a key from '+project+' or create a work item in Jira. Jira checks your permissions.';
   $('retry').hidden=!!items?.length;
   $('directKey').placeholder=project+'-1';
+  const inProject=value=>typeof value==='string' && value.startsWith(project+'-') &&
+    /^[A-Z][A-Z0-9_]*-[1-9][0-9]*$/.test(value);
+  let selectedKey='';
   const select=value=>{
+    selectedKey=value;
     generation++;
     $('lookupHelp').textContent='';
     $('directKey').value='';
@@ -60,13 +64,21 @@ export function projectPicker($, project, result, choose, createIssue, resolveCr
   for(const item of items||[]){
     node($('issues'),'option',item.key+' · '+item.summary).value=item.key;
   }
-  $('issues').onchange=()=>select($('issues').value);
+  $('issues').onchange=()=>{
+    const menu=$('issues');
+    // Only a real change of work item may clear the meeting.
+    if(menu.disabled || !inProject(menu.value) || menu.value===selectedKey){
+      menu.value=selectedKey;
+      return;
+    }
+    select(menu.value);
+  };
   $('lookup').onsubmit=event=>{
     event.preventDefault();
     generation++;
     if($('issues').disabled)return;
     const next=$('directKey').value.trim().toUpperCase();
-    if(!next.startsWith(project+'-') || !/^[A-Z][A-Z0-9_]*-[1-9][0-9]*$/.test(next)){
+    if(!inProject(next)){
       $('lookupHelp').textContent='Use a key from this project, such as '+project+'-1.';
       return;
     }
@@ -96,7 +108,7 @@ export function projectPicker($, project, result, choose, createIssue, resolveCr
           let match;
           try{match=await resolveCreated(created[0].issueId);}catch{/* Keep manual lookup available. */}
           if(!current())return;
-          if(match?.ok && match.key?.startsWith(project+'-') && /^[A-Z][A-Z0-9_]*-[1-9][0-9]*$/.test(match.key)){
+          if(match?.ok && inProject(match.key)){
             $('directKey').value=match.key;
             $('lookupHelp').textContent='Created '+match.key+'. Select Open to start your meeting.';
             $('directKey').focus();
