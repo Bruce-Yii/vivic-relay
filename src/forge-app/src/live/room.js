@@ -17,11 +17,15 @@ export function makeRoom(invoke, render, interrupt, now=Date.now) {
   const guard = reviewGate();
   const superseded=new Set();
   let receiverVersion=null,revisionAt=null;
+  // Only retain the identity of an in-flight read, never an actionable
+  // receipt in the rendered state. A follow-up restarts that same check.
+  let pendingReceipt=null;
   let state;
   function set(patch) {
     // Never retain a withdrawal-only token past the corresponding review.
     if ('handoff' in patch && !('retirement' in patch)) patch.retirement=null;
     state = {...state,...patch};
+    if((!state.refreshing && !state.reading) || patch.receiptTurn===null)pendingReceipt=null;
     render(state);
   }
   function reset() {
@@ -39,15 +43,23 @@ export function makeRoom(invoke, render, interrupt, now=Date.now) {
   }
   // A foreground review supersedes any older read. Passive reads never receive
   // meeting text, and never create or authorize a comment preview.
-  function refresh() {
-    if (state.posting || state.checking || state.refreshing || state.reading) return;
+  function refresh(anchor=null) {
+    if (state.posting || state.checking || state.refreshing) return;
+    if (state.reading) {
+      const lookup=pendingReceipt;
+      if(!lookup?.lookup)return;
+      guard.invalidate();
+      set({reading:false});
+      return checkHandoff(null,lookup.reviewPosted,true);
+    }
     // A teammate can accept in Forge storage without changing the Jira issue.
     // Re-read the displayed receipt, pin its version and retire the old button.
-    const pinned=state.handoff;
-    const retirement=state.retirement;
+    const pinned=anchor?.pinned ?? state.handoff;
+    const retirement=anchor?.retirement || state.retirement;
     const priorSource=state.sourceId;
     const reviewReceipt=!!(pinned || retirement);
     const sequence=seq;
+    pendingReceipt=reviewReceipt?{pinned,retirement}:null;
     set({refreshing:true,sourceError:'',handoff:null});
     return guard.run(()=>invoke(reviewReceipt?'readHandoff':'meetingEvidence',{}),result=>{
       const ok=result?.ok && result.sourceId && result.evidence;
@@ -56,7 +68,7 @@ export function makeRoom(invoke, render, interrupt, now=Date.now) {
         sourceError:visible?'':'Jira evidence unavailable. Refresh to try again.'};
       if (state.query && (!ok || state.sourceId!==result.sourceId)) interrupt();
       patch.sourceId=visible?result.sourceId:null;
-      if(reviewReceipt && seq===sequence){
+      if(reviewReceipt && !state.turns.some(t=>t.index>sequence && t.invalidates)){
         // Looking at the original Jira comment can trigger a tab refresh.
         // Never reuse an old action or silently switch to a newer receipt.
         const fresh=result?.retirement;
@@ -84,15 +96,19 @@ export function makeRoom(invoke, render, interrupt, now=Date.now) {
     if (!value || (playback && normalize(playback)===normalize(value))) return;
     // A pending acceptance is a write even though it shares the read UI.
     // A new turn must never invalidate its completion handler or release its lock.
-    if(state.reading && !state.accepting){guard.invalidate();set({reading:false});}
     if (state.turns.length >= 200) {
       interrupt();
-      if(!state.accepting)guard.invalidate();
+      if(!state.accepting){guard.invalidate();set({reading:false});}
       set({checked:null,selected:null,query:null,checking:false,refreshing:false,error:'This room has reached 200 turns. Clear the session before continuing.'});
       return;
     }
     const t = stream.ingest({action:'input.transcript.done',data:{text:value,turn:'u'+(++seq)}}, playback);
     const topic=intent(value,now()<state.followUntil);
+    const continuing=pendingReceipt;
+    if(state.reading && !state.accepting && (topic || t.invalidates)){
+      guard.invalidate();
+      set({reading:false});
+    }
     if(topic){
       interrupt();
       if(!state.accepting && (state.checking||state.refreshing)){
@@ -106,7 +122,8 @@ export function makeRoom(invoke, render, interrupt, now=Date.now) {
         return;
       }
       set({turns:[{...t,kind:'question',invalidates:false},...state.turns],query,followUntil:now()+30000});
-      return refresh();
+      if(continuing?.lookup)return checkHandoff(null,continuing.reviewPosted,true);
+      return refresh(continuing);
     }
     if(t.kind==='control'){
       interrupt();
@@ -148,8 +165,8 @@ export function makeRoom(invoke, render, interrupt, now=Date.now) {
     });
     seq=turns.at(-1).index;
     if(seq>999999799) {seq=0;throw Error('Turn numbers exceed the supported range.');}
-    if(state.reading)guard.invalidate();
-    set({handoff:null,reading:false,turns:imported.reverse(),notice:'Imported '+imported.length+' completed turns. Select the current proposal to check it.'});
+    if(state.reading || state.refreshing)guard.invalidate();
+    set({handoff:null,reading:false,refreshing:false,turns:imported.reverse(),notice:'Imported '+imported.length+' completed turns. Select the current proposal to check it.'});
   }
   // Reuse the live review path, including invalidation of late Jira responses.
   // An example cannot become a writable meeting without resetting the room.
@@ -233,7 +250,7 @@ export function makeRoom(invoke, render, interrupt, now=Date.now) {
     }
   }
   reset();
-  function checkHandoff(expected=null,reviewPosted=false){
+  function checkHandoff(expected=null,reviewPosted=false,keepQuery=false){
     if(state.example || state.posting || state.reading || state.refreshing || state.checking || state.selected)return;
     const writing=expected!==null;
     if(!canReadLatest(state) && (writing || (!state.receiptTurn && !(reviewPosted && state.receipt))))return;
@@ -243,7 +260,9 @@ export function makeRoom(invoke, render, interrupt, now=Date.now) {
     if(writing && (!expected.canAccept || expected!==state.handoff))return;
     interrupt();
     const confirming=reviewPosted && !!posted;
-    set({handoff:null,reading:true,accepting:writing,posting:writing,query:null,followUntil:0,error:'',
+    pendingReceipt=writing?null:{lookup:true,reviewPosted};
+    set({handoff:null,reading:true,accepting:writing,posting:writing,
+      ...(keepQuery?{evidence:null}:{query:null,followUntil:0}),error:'',
       notice:confirming?'Comment posted. Checking handoff status…':''});
     return guard.run(()=>writing?invoke('acceptHandoff',{version:expected.version}):invoke('readHandoff',{}),result=>{
       const valid=result?.ok && result.version && result.plan && result.sourceId &&
@@ -304,5 +323,5 @@ export function makeRoom(invoke, render, interrupt, now=Date.now) {
         'Withdrawal unconfirmed. Check the latest handoff before continuing.'});
     if(queued)void refresh();
   }
-  return { accept,select,post,reset,tryRelease,refresh,importEvents,checkHandoff,withdraw,unfinished,deskRevision };
+  return { accept,select,post,reset,tryRelease,refresh:()=>refresh(),importEvents,checkHandoff,withdraw,unfinished,deskRevision };
 }

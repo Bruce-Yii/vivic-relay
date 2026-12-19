@@ -854,3 +854,109 @@ test('posting without an index never looks up a previous proposal',async()=>{
   assert.equal(state.handoff,null);
   assert.match(state.notice,/tracking unavailable/);
 });
+
+
+test('acknowledgments and playback controls keep both initial and refreshed handoff reads alive',async()=>{
+  for(const initial of [true,false]){
+    const f=await setup(),late=Promise.withResolvers();
+    let state,reads=0;
+    const room=makeRoom(op=>{
+      assert.equal(op,'readHandoff');
+      if(++reads===1 && !initial)return f.invoke();
+      return late.promise;
+    },s=>state=s,()=>{});
+    if(!initial)await room.checkHandoff();
+    const previous=state.handoff;
+    const waiting=initial?room.checkHandoff():room.refresh();
+    room.accept('Yes.');
+    room.accept('Stop.');
+    assert.equal(state.handoff,null);
+    late.resolve(await f.invoke());
+    await waiting;
+    assert.equal(state.handoff?.commentId,f.posted.commentId);
+    assert.notEqual(state.handoff,previous);
+    assert.equal(state.query,null);
+    assert.equal(state.handoff.canAccept,true);
+  }
+});
+
+test('an ownership question during posted readback checks the same receipt without another post',async()=>{
+  const f=await setup(),host=await f.invoke('host'),late=Promise.withResolvers(),calls=[];
+  let state;
+  const room=makeRoom(op=>{
+    calls.push(op);
+    if(op==='reviewRelay')return {ok:true,review:{},revision:'rev'};
+    if(op==='postRelay')return f.posted;
+    return calls.length===3?late.promise:f.invoke('host');
+  },s=>state=s,()=>{});
+  room.accept(host.plan);
+  await room.select(1);
+  const posting=room.post(state.checked);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(state.reading,true);
+  await f.invoke('qa',host.version);
+  await room.accept('Hey Relay, who owns it?');
+  late.resolve(host);
+  await posting;
+  assert.equal(state.query.topic,'owner');
+  assert.ok(state.handoff?.acceptedAt);
+  assert.equal(state.handoff.commentId,host.commentId);
+  assert.deepEqual(calls,['reviewRelay','postRelay','readHandoff','readHandoff']);
+  assert.equal(f.writes,1);
+});
+
+test('overlapping follow-ups can refresh a pinned version but cannot switch it or revive it after correction',async()=>{
+  for(const change of ['none','replace','correct']){
+    const f=await setup(),late=Promise.withResolvers(),calls=[];
+    let state;
+    const room=makeRoom(op=>{
+      calls.push(op);
+      return calls.length===2?late.promise:f.invoke();
+    },s=>state=s,()=>{});
+    await room.checkHandoff();
+    const initial=state.handoff;
+    const first=room.accept('Hey Relay, what is blocking us?');
+    if(change==='replace')f.invoke=(await setup({id:'103'})).invoke;
+    if(change==='correct')room.accept('Wait, cancel the rollout.');
+    await room.accept('Hey Relay, who owns it?');
+    late.resolve(initial);
+    await first;
+    assert.equal(state.query.topic,'owner');
+    assert.equal(state.evidence.assignee,'Sam');
+    assert.equal(calls[2],change==='correct'?'meetingEvidence':'readHandoff');
+    if(change==='none')assert.equal(state.handoff?.version,initial.version);
+    else assert.equal(state.handoff,null);
+    assert.notEqual(state.handoff,initial);
+    assert.equal(state.refreshing,false);
+  }
+});
+
+test('refresh during initial handoff lookup discards a late actionable response',async()=>{
+  const f=await setup(),late=Promise.withResolvers(),calls=[];
+  let state;
+  const room=makeRoom(op=>{
+    calls.push(op);
+    return calls.length===1?late.promise:{ok:false,kind:'recheck',message:'Permissions changed.'};
+  },s=>state=s,()=>{});
+  const lookup=room.checkHandoff();
+  await room.refresh();
+  late.resolve(await f.invoke());
+  await lookup;
+  assert.equal(state.handoff,null);
+  assert.equal(state.notice,'Permissions changed.');
+  assert.deepEqual(calls,['readHandoff','readHandoff']);
+});
+
+test('importing questions during pinned refresh cannot restore a prior meeting receipt',async()=>{
+  const f=await setup(),late=Promise.withResolvers();
+  let state,first=true;
+  const room=makeRoom(()=>{if(first){first=false;return f.invoke();}return late.promise;},s=>state=s,()=>{});
+  await room.checkHandoff();
+  const refresh=room.refresh();
+  room.importEvents(JSON.stringify({action:'input.transcript.done',data:{turn:'u1',text:'Hey Relay, who owns it?'}}));
+  late.resolve(await f.invoke());
+  await refresh;
+  assert.equal(state.handoff,null);
+  assert.equal(state.refreshing,false);
+  assert.equal(state.turns[0].kind,'question');
+});

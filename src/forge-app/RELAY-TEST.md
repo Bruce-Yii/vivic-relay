@@ -2,7 +2,7 @@
 
 ## Try a release decision without a microphone
 
-The installation page is titled **Context Card for Jira**. Choose **Get app**. Production 2.35.0 includes **VIVIC Relay** and **Try read-only example**. No audio setup, external API key or test comment is required.
+The installation page is titled **Context Card for Jira**. Choose **Get app**. Production 2.36.0 includes **VIVIC Relay** and **Try read-only example**. No audio setup, external API key or test comment is required.
 
 1. In a Jira project open **VIVIC Relay** and choose a work item or enter its key and press **Open**. For a new project, see [Starting with an empty project](INSTALL.md#starting-with-an-empty-project). Alternatively open **VIVIC Relay meeting** under **More actions** on an issue. On narrow screens, look under **More** in the project navigation. Check the issue key before continuing. The first row of the list is a disabled prompt. Choosing another work item clears the current meeting.
 2. Select **Try read-only example**. The two example statements are scripted. Jira supplies the visible issue status, assignment and blockers. The first proposal covers Android and iOS at 25%.
@@ -63,7 +63,7 @@ If Jira blocks local recognition, the meeting displays an explanation in place o
 
 From the project navigation open **VIVIC Relay** and select a recent open work item. Changing the issue clears the session and any pasted excerpt. Alternatively, open **VIVIC Relay meeting** under **More actions** on an issue. Issue actions always use the issue you opened. The project view shows up to 50 open issues.
 
-Before typing, check **Jira evidence** for the issue status, assignee, visible blockers and last check time. This read sends the issue key alone. Refresh is automatic while the window is visible and active, roughly every 60–75 seconds after a successful read. It pauses after five idle minutes unless listening. Use **Refresh** to check sooner. A changed source or failed refresh withdraws the preview. Jira is checked again on submission.
+Before typing, check **Jira evidence** for the issue status, assignee, visible blockers and last check time. This read sends the issue key alone. Refresh is automatic while the window is visible and active, roughly every 60–75 seconds after a successful read. It pauses after five idle minutes unless listening. Use **Refresh** to check sooner. With a verified handoff, start a refresh and immediately ask who owns the item. Compare the comment ID, plan and acceptance status with Jira. An acknowledgment must not clear the result. A correction must remove the old action even if the response arrives later. If another comment replaces the proposal, explicitly check the latest handoff before acting. A changed source or failed refresh withdraws the preview. Jira is checked again on submission.
 
 1. Type "Both platforms at 25%" and choose **Add turn → Check this turn**. The resolver reads the current issue as you. The preview contains the proposal and one follow-up question. Only post on a test issue where you are authorized to comment.
 2. Add "Okay" while the check is open. The preview should remain. Add "Wait, Android only at 5%". The old preview should disappear. Select this new turn, check the assignee and the visible blocking links, and compare the comment preview. A selected turn is quoted as entered, with no inferred owner or implied approval.

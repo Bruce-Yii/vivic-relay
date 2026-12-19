@@ -1,6 +1,6 @@
 # VIVIC Relay and Context Card for Jira
 
-> Codegeist 2026 · Production 2.35.0. VIVIC Relay checks meeting proposals against Jira,
+> Codegeist 2026 · Production 2.36.0. VIVIC Relay checks meeting proposals against Jira,
 > retires superseded plans and lets the assigned teammate accept a specific handoff.
 > Context Card remains the readiness review inside the issue.
 
@@ -11,13 +11,13 @@ the complete handoff. Only a different assignee can accept. A single reviewer ca
 
 | Part | State |
 |---|---|
-| Card engine (pure logic) | Done, 393 tests passing |
+| Card engine (pure logic) | Done, 398 tests passing |
 | Jira client + service layer | Done, tested against a fake client |
 | Issue panel (UI Kit 2) | Done, and rendered on a live Jira site (verified 2026-12-17) |
 | Rovo agent | Readiness and handoff questions tested in Rovo chat. Live checks covered two issues without a verified receipt. Acceptance with two accounts was simulated. |
 | Rovo skill + MCP module | Declared, deployed, manifest-tested. **Rovo Studio was not available on the test site, so the MCP path is unexercised** |
 | Vivic Live | A [local meeting desk](RELAY-TEST.md) accepts consented microphone input or audio replay. A recording mixing human and synthesized speech triggered live Jira reads on MOBL-71. Local duplex tests interrupted outgoing audio. Physical microphone and speaker verification is pending. |
-| Deployment | Production 2.35.0 deployed. Relay rechecks the issue after reserving a post and verifies both the comment and issue immediately before recording acceptance. Forge reports the demo site is up to date. The project page loaded a work item by key and returned a live blocker after a correction. On 2.22.0 the meeting window retained an earlier withdrawal and the issue panel read an unassigned proposal. The restricted-user path has only been tested offline. An independent installation on a second site remains unverified. |
+| Deployment | Production 2.36.0 deployed. Relay rechecks the issue after reserving a post and verifies both the comment and issue immediately before recording acceptance. Forge reports the demo site is up to date. The project page loaded a work item by key and returned a live blocker after a correction. On 2.22.0 the meeting window retained an earlier withdrawal and the issue panel read an unassigned proposal. The restricted-user path has only been tested offline. An independent installation on a second site remains unverified. |
 | Demo video | Earlier script covers Context Card. Relay recording is pending acceptance tests. |
 | Devpost submission | Working draft only. Not submitted. |
 
@@ -55,7 +55,7 @@ src/forge-app/
 │   └── frontend/index.jsx    # UI Kit 2 issue panel
 ├── skills/context-card-briefing/SKILL.md
 ├── resources/agent/prompts/agent-prompt.md
-├── tests/                    # 393 tests: core, service, manifest, frontend, demo data
+├── tests/                    # 398 tests: core, service, manifest, frontend, demo data
 ├── scripts/verify.mjs        # one command, no Atlassian login needed
 ├── INSTALL.md                # judge-facing install + test guide
 ├── SUBMISSION.md             # Devpost copy
@@ -78,7 +78,7 @@ backend entry and the JSX panel with esbuild. It needs no Atlassian account.
 
 ```
 ▶ unit + manifest + frontend tests
-ℹ pass 393   ℹ fail 0
+ℹ pass 398   ℹ fail 0
 ▶ syntax check every backend module
 ▶ bundle the backend entry
 ▶ bundle the UI Kit panel

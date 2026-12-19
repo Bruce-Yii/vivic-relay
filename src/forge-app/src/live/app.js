@@ -318,7 +318,7 @@ export async function mount({invoke, context, createIssue, openJira}) {
       const {topic,index,zh}=s.query;
       node(reply,'small','Relay · Turn '+index+' · '+(key||'No issue selected'));
       if(!key) node(reply,'p','Choose an issue first, then ask again.');
-      else if(s.checking||s.refreshing)node(reply,'p',zh?'正在核对 Jira…':'Checking Jira…');
+      else if(s.checking||s.refreshing||s.reading)node(reply,'p',zh?'正在核对 Jira…':'Checking Jira…');
       else if(s.evidence){
         const message=answer(s.evidence,topic,zh);
         node(reply,'p',message);
