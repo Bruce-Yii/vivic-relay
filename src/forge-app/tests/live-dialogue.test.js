@@ -243,3 +243,47 @@ test('a release halt retires earlier plans in live and imported turns, playback 
     }
   }
 });
+
+test('imported scope and stop condition remain verbatim across questions and expire together',async()=>{
+  const f=setup();
+  const turns=['Both platforms at 25%.','更正，安卓只发布 5%。','Who owns it?','错误率达到 1% 就停。'];
+  f.room.importEvents(turns.map((text,i)=>JSON.stringify({action:'input.transcript.done',data:{turn:'u'+(i+1),text}})).join('\n'));
+  await f.room.select(2);
+  assert.equal(f.calls.length,0);
+  await f.room.select(4,2);
+  assert.equal(f.state.selected.text,turns[1]+' '+turns[3]);
+  f.room.accept('Wait, cancel the rollout.');
+  await f.room.select(4,2);
+  assert.equal(f.state.checked,null);
+  assert.equal(f.calls.length,1);
+});
+
+test('a combined review never truncates text, crosses a desk revision or includes an unrelated remark',async()=>{
+  const f=setup();
+  f.room.accept('Android rollout at 5%. '+ 'x'.repeat(370));
+  f.room.accept('Pause if checkout errors exceed 1%.');
+  await f.room.select(2,1);
+  assert.equal(f.calls.length,0);
+  f.room.deskRevision();
+  f.room.accept('Pause if checkout errors exceed 2%.');
+  await f.room.select(3,1);
+  assert.equal(f.calls.length,0);
+  f.room.accept('Coffee at five.');
+  f.room.accept('Stop if errors reach 1%.');
+  await f.room.select(5,4);
+  assert.equal(f.calls.length,0);
+  await f.room.select(5);
+  assert.deepEqual(f.calls,[['reviewRelay',{plan:'Stop if errors reach 1%.'}]]);
+});
+
+test('multiple stop conditions require a fresh restatement instead of overlapping choices',async()=>{
+  for(const first of [['Android release at 5%.','Stop if errors reach 1%.'],['Android release at 5%. Stop if errors reach 1%.']]){
+    const f=setup();
+    for(const line of [...first,'Pause if errors reach 2%.'])f.room.accept(line);
+    for(const args of [[1],[2,1],[2],[3],[3,1]])await f.room.select(...args);
+    assert.equal(f.calls.length,0);
+    f.room.accept('Correction: Android 5%. Stop if errors reach 2%.');
+    await f.room.select(first.length+2);
+    assert.equal(f.calls.length,1);
+  }
+});

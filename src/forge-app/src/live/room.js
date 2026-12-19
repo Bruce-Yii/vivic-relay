@@ -10,7 +10,37 @@ export function canReadLatest(state) {
     state.turns.every(t=>!t.invalidates && ['question','ack','control'].includes(t.kind));
 }
 
-// The transcript stays in this window. Only a deliberately selected turn is sent
+// Keep the raw turns separate. Only an explicit two-turn choice may send
+// both sentences, in spoken order, for the same review and receipt.
+const stopCondition=/(?:\b(?:stop|pause|halt|roll back|rollback)\s+(?:(?:if|when|once)\b|at\s+\d)|(?:如果|若|一旦|错误率|失败率|出错率).*(?:停|暂停|回滚))/iu;
+const rollout=/(?:\b(?:android|ios|release|rollout|roll out|deploy|launch|ship|platforms?)\b|安卓|发布|灰度|上线|推送)/iu;
+export function reviewChoices(turns){
+  const choices=new Map();
+  let prior;
+  for(const t of [...turns].reverse()){
+    if(t.replacedBy || t.late){prior=null;continue;}
+    if(!t.invalidates)continue;
+    let choice=t;
+    if(prior && t.text.search(stopCondition)===0){
+      const earlier=choices.get(prior.index);
+      const scope=rollout.test(prior.text) && /\d\s*(?:[%％]|percent\b)/iu.test(prior.text);
+      if(earlier.conflict || earlier.scopeIndex || (scope && stopCondition.test(prior.text))){
+        // Never choose which limit wins, even if a preview was open.
+        choice={conflict:true};
+        choices.set(prior.index,choice);
+        if(earlier.scopeIndex)choices.set(earlier.scopeIndex,choice);
+      }else if(scope){
+        choices.set(prior.index,{includedIn:t.index});
+        choice={...t,scopeIndex:prior.index,text:prior.text+' '+t.text};
+      }
+    }
+    choices.set(t.index,choice);
+    prior=t;
+  }
+  return choices;
+}
+
+// The transcript stays in this window. Only the explicitly selected proposal goes
 // to the resolver. Currentness depends on the turn sequence, not string equality.
 export function makeRoom(invoke, render, interrupt, now=Date.now) {
   let stream = meetingStream(), seq = 0, deskChanges = 0;
@@ -178,9 +208,9 @@ export function makeRoom(invoke, render, interrupt, now=Date.now) {
     accept(step===1?'Release both Android and iOS to 25%.':'Wait, Android only at 5%. Keep iOS on hold.');
     return select(state.turns[0].index);
   }
-  function select(index) {
-    const turn = state.turns.find(t=>t.index===index);
-    if (state.posting || !turn?.invalidates || turn.replacedBy || turn.text.length>400) return;
+  function select(index,scopeIndex) {
+    const turn=reviewChoices(state.turns).get(index);
+    if (state.posting || !turn?.invalidates || turn.scopeIndex!==scopeIndex || turn.text.length>400) return;
     interrupt();
     set({selected:turn,checked:null,checking:true,refreshing:false,sourceError:'',notice:'',error:'',query:null,followUntil:0,handoff:null,reading:false});
     return guard.run(()=>invoke('reviewRelay',{plan:turn.text}),result=>{
@@ -255,7 +285,7 @@ export function makeRoom(invoke, render, interrupt, now=Date.now) {
     const writing=expected!==null;
     if(!canReadLatest(state) && (writing || (!state.receiptTurn && !(reviewPosted && state.receipt))))return;
     const pinned=state.receipt;
-    const posted=state.receiptTurn && state.turns.find(t=>t.index===state.receiptTurn);
+    const posted=state.receiptTurn && reviewChoices(state.turns).get(state.receiptTurn);
     const before=deskChanges;
     if(writing && (!expected.canAccept || expected!==state.handoff))return;
     interrupt();

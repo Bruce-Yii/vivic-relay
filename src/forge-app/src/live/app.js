@@ -1,5 +1,5 @@
 import {liveLink} from './link.js';
-import {makeRoom,canReadLatest} from './room.js';
+import {makeRoom,canReadLatest,reviewChoices} from './room.js';
 import {localVoice,speechBlocked} from './voice.js';
 import {answer} from './dialogue.js';
 
@@ -354,19 +354,25 @@ export async function mount({invoke, context, createIssue, openJira}) {
     list.replaceChildren();
     review.replaceChildren();
     const labels={ack:'Acknowledgment',question:'Question',control:'Playback control',correction:'Possible correction',statement:'Statement'};
+    const choices=reviewChoices(s.turns);
     for (const t of s.turns) {
-      const selected=s.selected===t;
+      const choice=choices.get(t.index);
+      const selected=s.selected?.index===t.index;
       const el=node(list,'div','','turn'+(selected?' selected':''));
       node(el,'small','#'+t.index+' · '+labels[t.kind]);
       node(el,'p',t.text);
       if(t.replacedBy==='desk')node(el,'small','Revised in Vivic Live. Restate the current plan here.');
       else if(t.replacedBy)node(el,'small','Revised in turn '+t.replacedBy+'. Restate this proposal to use it again.');
-      else if(t.invalidates && t.text.length<=400){
-        button(el,selected?'Recheck Jira':'Check this turn',()=>{
-          room.select(t.index);
+      else if(choice?.conflict)node(el,'small','Multiple stop conditions. Restate the scope and final limit together.');
+      else if(choice?.includedIn)node(el,'small','Review with the stop condition in turn '+choice.includedIn+'.');
+      else if(choice?.text.length>400)node(el,'small','Restate the full proposal in 400 characters or fewer.');
+      else if(choice){
+        if(choice.scopeIndex)node(el,'small','Check the release scope and stop condition together. Only these two turns are sent for review.');
+        button(el,selected?'Recheck Jira':choice.scopeIndex?'Check turns '+choice.scopeIndex+' + '+t.index:'Check this turn',()=>{
+          room.select(t.index,choice.scopeIndex);
           if (innerWidth<741) $('right').scrollIntoView({block:'start'});
         },s.posting || !key || (selected && s.checking));
-      } else if(t.text.length>400) node(el,'small','Shorten the proposal to 400 characters before reviewing.');
+      }
     }
     if(!s.selected){
       if(key && (canReadLatest(s) || s.receiptTurn || (s.receipt && !isDemo))){
@@ -412,16 +418,18 @@ export async function mount({invoke, context, createIssue, openJira}) {
       node(review,'p','A new statement withdraws the previous preview. Nothing is posted automatically.','muted');
       return;
     }
-    const prior=s.turns.find(t=>t.replacedBy===s.selected.index);
+    const {scopeIndex,index}=s.selected;
+    const title=scopeIndex?'Turns '+scopeIndex+' + '+index:'Turn '+index;
+    const prior=s.turns.find(t=>t.replacedBy===(scopeIndex || index));
     if(prior){
       node(review,'h3','What changed');
       const changes=node(review,'div','','changes');
       node(changes,'small','Superseded · Turn '+prior.index);
       node(changes,'p',prior.text,'prior');
-      node(changes,'small','Current · Turn '+s.selected.index);
+      node(changes,'small','Current · '+title);
       node(changes,'p',s.selected.text,'current');
     }else{
-      node(review,'h3','Turn '+s.selected.index);
+      node(review,'h3',title);
       node(review,'p',s.selected.text);
     }
     if(s.checking)node(review,'p','Checking Jira… You can keep talking.','muted');

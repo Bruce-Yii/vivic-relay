@@ -4,7 +4,7 @@ import {relayReview,handoff} from '../src/relayService.js';
 import {makeRoom} from '../src/live/room.js';
 import {badIssue} from './fixtures.js';
 
-async function setup({fail=false,author='host',accountType='atlassian',id='102'}={}){
+async function setup({seed=true,fail=false,author='host',accountType='atlassian',id='102'}={}){
   const issue=badIssue(),db=new Map();
   issue.fields.assignee=accountType===null?null:{accountId:'qa',displayName:'Sam',accountType};
   let comment,writes=0;
@@ -26,7 +26,7 @@ async function setup({fail=false,author='host',accountType='atlassian',id='102'}
     }};
   const plan='Android 5%, pause at 1% errors';
   const {revision}=await relayReview(client,issue.key,{plan});
-  const posted=await relayReview(client,issue.key,{plan,revision},true,store);
+  const posted=seed && await relayReview(client,issue.key,{plan,revision},true,store);
   const invoke=(actor='qa',expected=null)=>handoff(client,store,issue.key,actor,expected);
   return {issue,db,store,client,comment,posted,invoke,get writes(){return writes;}};
 }
@@ -959,4 +959,39 @@ test('importing questions during pinned refresh cannot restore a prior meeting r
   assert.equal(state.handoff,null);
   assert.equal(state.refreshing,false);
   assert.equal(state.turns[0].kind,'question');
+});
+
+test('a separate stop condition requires selecting both turns and produces one verifiable handoff',async()=>{
+  const f=await setup({seed:false}),calls=[];
+  let state;
+  const room=makeRoom((op,payload)=>{
+    calls.push([op,payload]);
+    if(op==='readHandoff')return f.invoke('host');
+    return relayReview(f.client,f.issue.key,payload,op==='postRelay',f.store);
+  },s=>state=s,()=>{});
+  const scope='Wait, Android only at 5%. Hold iOS.',limit='Stop if errors reach 1%.';
+  room.accept('Both platforms at 25%.');
+  room.accept(scope);
+  await room.select(2);
+  const stale=state.checked;
+  room.accept('Sounds good.');
+  room.accept(limit);
+  await room.post(stale);
+  for(const args of [[1],[2],[4],[4,1]])await room.select(...args);
+  assert.equal(calls.length,1);
+  await room.select(4,2);
+  assert.equal(state.selected.text,scope+' '+limit);
+  assert.equal(state.turns[0].text,limit);
+  assert.equal(calls[1][1].plan,scope+' '+limit);
+  const snapshot=state.checked;
+  await Promise.all([room.post(snapshot),room.post(snapshot)]);
+  assert.equal(f.writes,1);
+  assert.equal(state.handoff.plan,scope+' '+limit);
+  assert.equal(state.handoff.canAccept,false);
+  const b=await f.invoke();
+  assert.equal(b.plan,state.handoff.plan);
+  await f.invoke('qa',b.version);
+  await room.refresh();
+  assert.ok(state.handoff.acceptedAt);
+  assert.equal(f.writes,1);
 });

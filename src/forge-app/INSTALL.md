@@ -1,6 +1,6 @@
 # VIVIC Relay and Context Card for Jira — installation and test guide
 
-> **Production 2.36.0** supports direct lookup by work item key and manual meeting turns in the same window.
+> **Production 2.37.0** supports direct lookup by work item key and manual meeting turns in the same window.
 > The existing demo site has Relay installed. Independent installation on a second site remains unverified.
 
 ## Install from the competition entry
@@ -27,7 +27,6 @@ If creation is unavailable, ask a project member for an existing key you can rea
 
 1. Open any issue you can read. In **More actions** choose **VIVIC Relay meeting**.
    Use the work item’s **•••** beside Share. The separate app actions menu opens the Context Card panel. In Chinese Jira, choose **更多操作 → VIVIC Relay meeting**. If multiple environments appear, select the entry without a development or staging suffix.
-   If your site also has test builds, choose the entry without a development or staging suffix.
 2. Select **Try read-only example** and **Interrupt with a correction**.
    Compare the superseded 25% plan with the current Android 5% plan under **What changed**.
    The example uses your Jira evidence. It never posts a comment or changes the issue.
@@ -37,6 +36,8 @@ If creation is unavailable, ask a project member for an existing key you can rea
    The project page lists up to 50 visible open items. Enter a key directly for older items. If the tab is hidden, open **More**.
    If the page stays on loading bars, open the issue action in step 1 and retry
    the project page later. Record the two outcomes separately.
+
+**If the decision arrives in pieces**, add “Both platforms at 25%”, “Wait, Android only at 5%. Hold iOS.” and “Stop if errors reach 1%.” separately in an empty meeting. Choose **Check turns 2 + 3** to check both original statements together. Questions and acknowledgments can intervene. The meeting recognizes common English and Chinese release phrases with a percentage and a separate stop condition. If it misses a phrase or you have competing limits, restate the whole plan as a single correction. Keep it within 400 characters. Stop at the preview for a read-only test.
 
 **Testing alone?** Follow [one-person verification](RELAY-TEST.md#one-person-verification).
 You can finish the installation check without a second account or a Jira write.

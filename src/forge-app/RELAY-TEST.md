@@ -2,7 +2,7 @@
 
 ## Try a release decision without a microphone
 
-The installation page is titled **Context Card for Jira**. Choose **Get app**. Production 2.36.0 includes **VIVIC Relay** and **Try read-only example**. No audio setup, external API key or test comment is required.
+The installation page is titled **Context Card for Jira**. Choose **Get app**. Production 2.37.0 includes **VIVIC Relay** and **Try read-only example**. No audio setup, external API key or test comment is required.
 
 1. In a Jira project open **VIVIC Relay** and choose a work item or enter its key and press **Open**. For a new project, see [Starting with an empty project](INSTALL.md#starting-with-an-empty-project). Alternatively open **VIVIC Relay meeting** under **More actions** on an issue. On narrow screens, look under **More** in the project navigation. Check the issue key before continuing. The first row of the list is a disabled prompt. Choosing another work item clears the current meeting.
 2. Select **Try read-only example**. The two example statements are scripted. Jira supplies the visible issue status, assignment and blockers. The first proposal covers Android and iOS at 25%.
@@ -33,7 +33,8 @@ Production 2.23.0 on the demo site passed step 1 from both entries with one visi
 2. **Read an existing proposal.** In an empty meeting, choose **Check latest handoff**. If one is available, compare the comment ID and wording with Jira. Skip step 3. If none is available and you only have read access, stop here. The read-only exercise above is complete.
 3. **Optional write test.** Use a disposable, unassigned issue where you are authorized to add a comment. Check the issue key and note its comment count. Exit the example before typing.
    * Enter “Both platforms at 25%”. Choose **Add turn** and **Check this turn**. Leave the first preview unposted.
-   * Enter “Wait, Android only at 5%. Hold iOS. Pause if errors reach 1%.” Choose **Add turn** and check the new turn. Confirm that **Comment preview** contains only the corrected scope and stop condition.
+   * Enter “Wait, Android only at 5%. Hold iOS.” Choose **Add turn**, then enter “Pause if errors reach 1%.” as a separate turn. Select **Check turns 2 + 3**. Both lines should appear in the preview, in order. The 25% plan stays in the comparison only. If Relay cannot match the two turns, restate the complete plan as one correction.
+   * For a read-only conflict check, add a second condition such as “Stop if errors reach 2%.” The preview must close. Restate the entire plan with its final limit before checking it again. Skip this optional step when continuing the three-turn posting test.
    * Choose **Post proposal to** followed by the issue key once. This posts a visible Jira comment and may notify watchers. Relay checks the indexed handoff automatically when the posted turn is current and no question is pending. Compare the ID and wording with the new comment in Jira. Choose **Check posted handoff** to check again. If verification fails, open the original comment before considering another post. A failed lookup does not undo a successful write. The count should increase by exactly one.
 4. **Verify readback.** Reopen the same issue in a new meeting. Choose **Check latest handoff**. The same ID must appear without adding a comment. On your own unassigned proposal, no acceptance time or acceptance button should appear. Stop here. A different person assigned to the issue must accept their own handoff. Reassignment invalidates the earlier proposal.
 
