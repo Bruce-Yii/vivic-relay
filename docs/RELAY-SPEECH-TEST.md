@@ -292,11 +292,17 @@ Add `--drift` to each recorded command to vary the playback clock by +80, −120
 
 ## Measuring the output tail
 
+For competing speakers, replace `--recorded` with `--overlap` across the same four modes, with and without `--drift`. In each suite the desk paused within 400 ms of Yes in 216/216 trials with 0/72 echo-only pauses. These use three repeated equal-peak pairs. In each suite 95 pauses preceded Stop, which starts 150 ms after Yes. The latest pause was 250 ms after Stop. A pause is reversible and does not establish keyword recognition.
+
+Run `python scripts/check-acoustic-stop.py --replay` for the detector alone with the same recorded pairs and ONNX dependencies. It opens no devices. On December 19, wall times from the scheduled Stop onset to detection were 253, 642 and 336 ms. The command exited unsuccessfully because the second pair exceeded 500 ms. This isolates the keyword path and omits desk pause, ASR, speaker and microphone delays.
+
 Run `python scripts/check-acoustic-stop.py --selftest` with FFmpeg, NumPy and SciPy. It opens no devices. The fixture includes silence, a delayed reflection, a background burst, invalid timestamps, dropped packets and a slow output path.
 
 Only with prior consent from everyone present, on Windows with the default Realtek speaker already audible and Python sounddevice installed, use `python scripts/check-acoustic-stop.py --consent`. This plays three probes and briefly samples the microphone in memory. It leaves system audio settings unchanged. Check that all three measurements are valid. A playback timing fault invalidates the run.
 
-The matched endpoint locates the end of the reference signal relative to a scripted cutoff. Sustained quiet starts after the last above-threshold 10 ms interval in the following 900 ms, with at least 60 ms of quiet remaining. A late background sound can delay this conservative bound. A 30 ms matched endpoint can coexist with a 280 ms quiet time. Neither number measures the time from a participant starting to speak. Human onset, a live stop request and acoustic silence still need to be measured together.
+The default probe cuts output on a timer. For a detector-triggered cutoff, add `--overlap` to `--consent`. This mode feeds equal-peak recorded Yes and Stop to the local keyword detector in complete 10 ms frames. Yes begins at 850 ms and Stop at 1000 ms after the playback request. Only the tagged reply goes to the speaker. The microphone measures that reply in raw mode. It does not feed the detector. This isolates the detector and output path from browser playback, input hardware latency and live conversation. A missing or premature trigger, invalid capture or total above 500 ms fails the run. The default input must be the microphone array. No fallback to processed audio is allowed.
+
+The matched endpoint locates the end of the reference signal relative to the cutoff. Each 10 ms interval is compared with the larger of 5% of active RMS and twice the ambient RMS. Require 20 dB of contrast and reject any silent, discontinuous or mistimed WASAPI packet in the measurement window. Quiet here means below that threshold. Sustained quiet starts after the last above-threshold 10 ms interval in the following 900 ms, with at least 60 ms of quiet remaining. A late background sound can delay this conservative bound. A 30 ms matched endpoint can coexist with a 280 ms quiet time. Neither number measures the time from a participant starting to speak. Human onset, a live stop request and acoustic silence still need to be measured together.
 
 ## Alternate recordings from the same speakers
 

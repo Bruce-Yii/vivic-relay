@@ -31,20 +31,21 @@ const paths=challenge?[
   [[1760,.48],[2480,.22],[4000,.09]],
   [[8962,.48],[9153,.25],[9697,.09]]
 ];
+const overlap=process.argv.includes('--overlap');
 function recordings(){
   // Use the same three human voices as the fixed overlap replay.
   const result=spawnSync('python',['-c',`
 import runpy,sys
 data=runpy.run_path('scripts/check-stream-overlap.py')
-for i in (0,4,8):
+for i in ${overlap?"(2,6,10)":"(0,4,8)"}:
     sys.stdout.buffer.write(data['cases'][i][2].astype('<f4').tobytes())
 `]);
   assert.equal(result.status,0,result.stderr?.toString());
   assert.equal(result.stdout.length,3*48000*4);
   const raw=new Float32Array(result.stdout.buffer.slice(result.stdout.byteOffset,result.stdout.byteOffset+result.stdout.length));
-  return [0,1,2].map(i=>raw.slice(i*48000+6400,(i+1)*48000));
+  return [0,1,2].map(i=>raw.slice(i*48000+(overlap?4000:6400),(i+1)*48000));
 }
-const recorded=process.argv.includes('--recorded');
+const recorded=overlap||process.argv.includes('--recorded');
 const stops=recorded?recordings():['David','Zira'].map(name=>{
   const pcm=read('work/relay-speech/'+name+'-7.wav');
   const peak=pcm.reduce((max,v)=>Math.max(max,Math.abs(v)),0);
@@ -52,6 +53,7 @@ const stops=recorded?recordings():['David','Zira'].map(name=>{
   return pcm.slice(pcm.findIndex(v=>Math.abs(v)>=peak*.05)).map(v=>.55*v/peak);
 });
 const errors=[],hits=[],cost=[];
+let beforeStop=0;
 let controls=0;
 for(const clip of ['app','blocked','clear','person','status','vacant']){
   const reference=read('src/forge-app/resources/relay/audio/'+clip+'.mp3');
@@ -98,6 +100,9 @@ for(const clip of ['app','blocked','clear','person','status','vacant']){
       if(process.argv.includes('--trace')){
         console.log(JSON.stringify({clip,path,voice,start,paused,ms}));
       }
+      // Yes leads Stop by 150 ms. An early hold yields to the first
+      // voice but cannot be evidence that Stop was recognized.
+      if(overlap && stop && ms!==null && ms<=150)beforeStop++;
       if(!stop)controls++;
       if(!stop?paused!==null:ms===null||ms<=0||ms>500)errors.push({clip,path,voice,ms});
       else if(stop)hits.push(ms);
@@ -105,7 +110,8 @@ for(const clip of ['app','blocked','clear','person','status','vacant']){
   }
 }
 cost.sort((a,b)=>a-b);
-console.log({drift,controls,stops:hits.length,maxPauseMs:Math.max(...hits),
+console.log({drift,overlap,beforeStop,controls,stops:hits.length,maxPauseMs:Math.max(...hits),
+  ...(overlap?{maxFromStopMs:Math.max(...hits)-150}:{}),
   frames:cost.length,overruns:cost.filter(ms=>ms>20).length,
   frameP95:cost[Math.ceil(cost.length*.95)-1],frameMax:cost.at(-1),errors});
 assert.equal(controls,18);
