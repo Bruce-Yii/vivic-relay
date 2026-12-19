@@ -399,3 +399,52 @@ test('evidence opens only same-site work items and numeric source comments',asyn
     assert.equal(evidencePath('OPS-1',id),null);
   }
 });
+
+test('direct lookup keeps an empty project usable until Jira verifies the exact work item',async()=>{
+  const {projectPicker}=await import('../src/live/app.js');
+  for(const response of [null,{ok:false},{ok:true,evidence:{key:'OPS-5'}},{ok:true,evidence:{key:'OPS-4'}},'throw']){
+    const elements={},$=id=>elements[id]??={};
+    const chosen=[];
+    $('issues').options=[{value:'OPS-4'}];
+    projectPicker($,'OPS',{ok:true,issues:[]},key=>chosen.push(key),async()=>{},null,async key=>{
+      assert.equal(key,'OPS-4');
+      if(response==='throw')throw Error('offline');
+      return response;
+    });
+    $('directKey').value='ops-4';
+    await $('lookup').onsubmit({preventDefault(){}});
+    if(response?.evidence?.key==='OPS-4'){
+      assert.deepEqual(chosen,['OPS-4']);
+      assert.equal($('recent').hidden,false);
+    }else{
+      assert.deepEqual(chosen,[]);
+      assert.equal($('directKey').value,'ops-4');
+      assert.equal($('recent').hidden,true);
+      assert.equal($('createIssue').hidden,false);
+      assert.match($('lookupHelp').textContent,/verify/);
+    }
+  }
+});
+
+test('a delayed direct lookup cannot replace a newer entry, menu choice or locked meeting',async()=>{
+  const {projectPicker}=await import('../src/live/app.js');
+  for(const action of ['edit','menu','locked']){
+    const elements={},$=id=>elements[id]??={};
+    const chosen=[],pending=Promise.withResolvers();
+    $('issues').options=[{value:'OPS-4'},{value:'OPS-5'}];
+    projectPicker($,'OPS',null,key=>chosen.push(key),null,null,()=>pending.promise);
+    $('directKey').value='OPS-4';
+    const request=$('lookup').onsubmit({preventDefault(){}});
+    if(action==='edit'){
+      $('directKey').value='OPS-5';
+      $('directKey').oninput();
+    }else if(action==='menu'){
+      $('issues').value='OPS-5';
+      $('issues').onchange();
+    }else $('issues').disabled=true;
+    pending.resolve({ok:true,evidence:{key:'OPS-4'}});
+    await request;
+    assert.deepEqual(chosen,action==='menu'?['OPS-5']:[]);
+    assert.doesNotMatch($('lookupHelp').textContent,/Checking/);
+  }
+});

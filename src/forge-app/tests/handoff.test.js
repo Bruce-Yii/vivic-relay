@@ -611,7 +611,7 @@ test('the posting room reads only its own receipt, without accepting it or losin
   await room.select(1);
   await room.post(state.checked);
   assert.equal(state.receiptTurn,1);
-  await room.checkHandoff();
+  assert.equal(reads,1);
   assert.equal(state.handoff.commentId,f.posted.commentId);
   assert.equal(state.turns.length,1);
   assert.equal(state.handoff.canAccept,false);
@@ -697,7 +697,6 @@ test('a local correction leaves Jira intact until the author withdraws the pinne
   room.accept('Android 5%, pause at 1% errors');
   await room.select(1);
   await room.post(state.checked);
-  await room.checkHandoff();
   const stale=state.handoff;
   room.accept('Wait, hold both platforms.');
   await room.withdraw(stale);
@@ -793,4 +792,65 @@ test('refresh restores only a newly verified withdrawal for the same outdated co
     await room.withdraw(old);
     assert.equal(calls.length,2);
   }
+});
+
+
+test('automatic post readback rejects an unrelated, altered or unverified receipt without retrying the write',async()=>{
+  for(const change of [{commentId:'103'},{plan:'Both at 25%'},{canWithdraw:false},{ok:false},null]){
+    const f=await setup(),host=await f.invoke('host'),calls=[];
+    let state;
+    const room=makeRoom(async op=>{
+      calls.push(op);
+      if(op==='reviewRelay')return {ok:true,review:{},revision:'r'};
+      if(op==='postRelay')return f.posted;
+      if(change===null)throw Error('timeout');
+      return {...host,...change};
+    },s=>state=s,()=>{});
+    room.accept(host.plan);
+    await room.select(1);
+    await room.post(state.checked);
+    assert.deepEqual(calls,['reviewRelay','postRelay','readHandoff']);
+    assert.equal(state.handoff,null);
+    assert.equal(state.receipt,f.posted.commentId);
+    assert.equal(state.posting,false);
+    assert.match(state.notice,/comment|Jira/i);
+  }
+});
+
+test('a correction during automatic readback retains the posted ID but retires pending actions',async()=>{
+  const f=await setup(),host=await f.invoke('host'),late=Promise.withResolvers();
+  let state;
+  const room=makeRoom(async op=>op==='reviewRelay'?{ok:true,review:{},revision:'r'}:
+    op==='postRelay'?f.posted:late.promise,s=>state=s,()=>{});
+  room.accept(host.plan);
+  await room.select(1);
+  const pending=room.post(state.checked);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(state.reading,true);
+  assert.equal(state.posting,false);
+  room.accept('Wait, cancel the rollout.');
+  late.resolve(host);
+  await pending;
+  assert.equal(state.receipt,f.posted.commentId);
+  assert.equal(state.receiptTurn,null);
+  assert.equal(state.handoff,null);
+  assert.equal(state.turns.length,2);
+});
+
+test('posting without an index never looks up a previous proposal',async()=>{
+  const calls=[];
+  let state;
+  const room=makeRoom(async op=>{
+    calls.push(op);
+    return op==='reviewRelay'?{ok:true,review:{},revision:'r'}:
+      {ok:true,commentId:'105',indexed:false};
+  },s=>state=s,()=>{});
+  room.accept('Both at 25%');
+  await room.select(1);
+  await room.post(state.checked);
+  assert.deepEqual(calls,['reviewRelay','postRelay']);
+  assert.equal(state.receipt,'105');
+  assert.equal(state.receiptTurn,null);
+  assert.equal(state.handoff,null);
+  assert.match(state.notice,/tracking unavailable/);
 });

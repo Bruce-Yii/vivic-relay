@@ -1,5 +1,5 @@
 import { meetingStream,readMeeting } from '../core/meeting.js';
-import { reviewGate } from '../core/relay.js';
+import { reviewGate, planText } from '../core/relay.js';
 import { normalize } from '../vivic/turn.js';
 import { intent } from './dialogue.js';
 
@@ -204,6 +204,7 @@ export function makeRoom(invoke, render, interrupt, now=Date.now) {
     // A late transcript may supersede the selected turn while Jira is writing.
     // Keep the receipt tied to what the user actually confirmed.
     const submitted=state.selected;
+    let indexed=false;
     set({posting:true,checked:null,error:''});
     try {
       const result = await invoke('postRelay',{plan:submitted.text,revision:expected.revision});
@@ -211,18 +212,24 @@ export function makeRoom(invoke, render, interrupt, now=Date.now) {
         if(result?.message){set({error:result.message});return;}
         throw new Error();
       }
+      indexed=result.indexed===true;
       const revised=state.turns.some(t=>t.index===submitted.index && t.replacedBy==='desk');
       set({receipt:result.commentId,receiptTurn:state.selected===submitted && !revised && result.indexed!==false?submitted.index:null,selected:null,notice:state.selected!==submitted?
         'Jira recorded turn '+submitted.index+' before the change. Check the comment and review the new proposal separately.':revised?
         'Comment posted during a change in Vivic Live. Check Jira and restate the corrected plan.':result.indexed===false?
         'Comment posted. Handoff tracking unavailable. Check Jira before taking action.':
-        'Proposal recorded. The owner has not confirmed acceptance.'});
+        'Proposal recorded. Check the handoff for acceptance.'});
     } catch {
       set({error:'No confirmed write. Check Jira comments for an existing post, then review the latest issue.'});
     } finally {
       const queued=state.refreshing && state.query;
       set({posting:false,refreshing:false});
       if(queued)void refresh();
+    }
+    // Release the write lock before this interruptible read. A question
+    // queued during posting takes precedence over automatic receipt lookup.
+    if(indexed && state.receiptTurn===submitted.index && !state.refreshing && !state.query){
+      await checkHandoff(null,true);
     }
   }
   reset();
@@ -231,13 +238,17 @@ export function makeRoom(invoke, render, interrupt, now=Date.now) {
     const writing=expected!==null;
     if(!canReadLatest(state) && (writing || (!state.receiptTurn && !(reviewPosted && state.receipt))))return;
     const pinned=state.receipt;
+    const posted=state.receiptTurn && state.turns.find(t=>t.index===state.receiptTurn);
     const before=deskChanges;
     if(writing && (!expected.canAccept || expected!==state.handoff))return;
     interrupt();
-    set({handoff:null,reading:true,accepting:writing,posting:writing,query:null,followUntil:0,error:'',notice:''});
+    const confirming=reviewPosted && !!posted;
+    set({handoff:null,reading:true,accepting:writing,posting:writing,query:null,followUntil:0,error:'',
+      notice:confirming?'Comment posted. Checking handoff status…':''});
     return guard.run(()=>writing?invoke('acceptHandoff',{version:expected.version}):invoke('readHandoff',{}),result=>{
       const valid=result?.ok && result.version && result.plan && result.sourceId &&
         (!pinned || result.commentId===pinned) &&
+        (!state.receiptTurn || (posted && result.plan===planText(posted.text))) &&
         (!reviewPosted || result.canWithdraw) &&
         (!writing || (result.acceptedAt && result.version===expected.version));
       // A pending acceptance may already have committed for the earlier plan.
@@ -270,7 +281,8 @@ export function makeRoom(invoke, render, interrupt, now=Date.now) {
         (!pinned || old.commentId===pinned)?old:null;
       set({handoff:valid?result:null,retirement:retire,reading:false,accepting:false,posting:false,refreshing:false,
         evidence:verified?result.evidence:null,observedAt:verified?Date.now():null,sourceId:verified?result.sourceId:null,
-        sourceError:'',notice:valid?'':result?.kind==='recheck'?result.message:pinned?'This comment is no longer the latest verified handoff. Check Jira before continuing.':writing?'Acceptance unconfirmed. Check the latest handoff before retrying.':
+        sourceError:'',notice:valid?'':result?.kind==='recheck'?result.message:
+          confirming?'Comment posted. Could not verify this handoff. Check the Jira comment before posting again.':pinned?'This comment is no longer the latest verified handoff. Check Jira before continuing.':writing?'Acceptance unconfirmed. Check the latest handoff before retrying.':
           'No current handoff verified. Check the latest Jira comment and permissions.'});
     });
   }

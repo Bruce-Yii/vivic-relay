@@ -38,7 +38,7 @@ function node(parent,tag,text,cls='') {
   return el;
 }
 
-export function projectPicker($, project, result, choose, createIssue, resolveCreated){
+export function projectPicker($, project, result, choose, createIssue, resolveCreated, verifyKey){
   let generation=0;
   const items=result?.ok && Array.isArray(result.issues)?result.issues:null;
   $('chooser').hidden=false;
@@ -73,14 +73,29 @@ export function projectPicker($, project, result, choose, createIssue, resolveCr
     }
     select(menu.value);
   };
-  $('lookup').onsubmit=event=>{
+  $('lookup').onsubmit=async event=>{
     event.preventDefault();
-    generation++;
+    const request=++generation;
     if($('issues').disabled)return;
     const next=$('directKey').value.trim().toUpperCase();
     if(!inProject(next)){
       $('lookupHelp').textContent='Use a key from this project, such as '+project+'-1.';
       return;
+    }
+    // Never clear a room or hide Create based on key syntax alone.
+    if(verifyKey && next!==selectedKey){
+      $('lookupHelp').textContent='Checking '+next+' in Jira…';
+      let match;
+      try{match=await verifyKey(next);}catch{/* Keep the typed key available for retry. */}
+      if(request!==generation)return;
+      if($('issues').disabled || match?.changed){
+        $('lookupHelp').textContent='The meeting changed. Select Open again to switch work items.';
+        return;
+      }
+      if(!match?.ok || match.evidence?.key!==next){
+        $('lookupHelp').textContent='Cannot verify '+next+'. Check the key and your Jira access, then try again.';
+        return;
+      }
     }
     if(!Array.from($('issues').options).some(o=>o.value===next)){
       node($('issues'),'option',next).value=next;
@@ -88,12 +103,12 @@ export function projectPicker($, project, result, choose, createIssue, resolveCr
     $('recent').hidden=false;
     select(next);
   };
-  if(!createIssue)return;
-  const button=$('createIssue');
   $('directKey').oninput=()=>{
     generation++;
     $('lookupHelp').textContent='';
   };
+  if(!createIssue)return;
+  const button=$('createIssue');
   button.hidden=false;
   button.onclick=async()=>{
     const request=++generation;
@@ -534,7 +549,13 @@ export async function mount({invoke, context, createIssue, openJira}) {
         render(state);
         refresh();
       },createIssue && projectId ? close=>createIssue(String(projectId),close) : null,
-      issueId=>meetingRequest(invoke,'createdIssueKey',{issueId}));
+      issueId=>meetingRequest(invoke,'createdIssueKey',{issueId}),
+      async issueKey=>{
+        const prior=state,draft=$('draft').value,pending=transcript.pending();
+        const match=await meetingRequest(invoke,'meetingEvidence',{issueKey});
+        if(prior!==state || draft!==$('draft').value || pending!==transcript.pending())return {changed:true};
+        return match;
+      });
       return;
     }
     if (!key) throw Error();

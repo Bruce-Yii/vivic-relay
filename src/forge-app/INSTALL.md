@@ -1,6 +1,6 @@
 # VIVIC Relay and Context Card for Jira — installation and test guide
 
-> **Production 2.34.0** supports direct lookup by work item key and manual meeting turns in the same window.
+> **Production 2.35.0** supports direct lookup by work item key and manual meeting turns in the same window.
 > The existing demo site has Relay installed. Independent installation on a second site remains unverified.
 
 ## Install from the competition entry
@@ -15,7 +15,7 @@
 ## Starting with an empty project
 
 Open **VIVIC Relay** in the project navigation. If you have a work item, enter its key
-and select **Open**. This works independently of the recent list. Use a key from the current project.
+and select **Open**. This works independently of the recent list. Use a key from the current project. If Relay cannot verify your key, the current meeting stays open and the entry remains editable. Before you open the first item, **Create in Jira** also stays available. An error can mean that Jira is slow or the item is unavailable to your account.
 If you have no work items, **Create in Jira** opens Jira’s own form. Cancel to leave Jira unchanged.
 Only submit that form if you intend to create a real work item. When the form returns one item, Relay uses your Jira access to
 check that it belongs to the current project. Verify the suggested key and select **Open**.
