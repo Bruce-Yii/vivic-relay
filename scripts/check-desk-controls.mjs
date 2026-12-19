@@ -52,17 +52,18 @@ if(gap||recover){
     bytes.subarray(spans[5].start,spans[5].end+60*32),Buffer.alloc(3000*32)]);
 }
 const messages=[],commands=[];
-let outgoing;
+let outgoing,onAudio;
 const audio=[];
-const desk=recover?setup({onPacket(packet){
+const desk=!gap?setup({onPacket(packet){
   if(typeof packet!=='string')outgoing=Buffer.from(packet);
-  else if(packet.startsWith('audio '))audio.push(packet);
+  else if(packet.startsWith('audio ')){audio.push(packet);onAudio?.(packet);}
 }}):null;
 if(desk){
   desk.ui('consent').checked=true;
   await desk.ui('start').onclick();
 }
-let stoppedAt;
+let stoppedAt,stoppedAudio;
+const callbacks=[];
 async function* frames(){
   const start=performance.now();
   const lag=[];
@@ -73,11 +74,14 @@ async function* frames(){
     // late, feed queued frames directly, retaining every sample.
     if(remaining>0)await sleep(remaining);
     lag.push(Math.max(0,performance.now()-due));
-    const frame=bytes.subarray(pos,pos+640);
+    let frame=bytes.subarray(pos,pos+640);
+    if(desk && frame.length<640)frame=Buffer.concat([frame,Buffer.alloc(640-frame.length)]);
     if(desk){
       outgoing=null;
-      desk.frame(new Int16Array(frame.buffer.slice(frame.byteOffset,frame.byteOffset+640)));
+      // The worklet posts a completed frame. Advance the virtual audio
+      // clock first so a pause on this packet includes its last 20 ms.
       desk.advance(.02);
+      desk.frame(new Int16Array(frame.buffer.slice(frame.byteOffset,frame.byteOffset+640)));
       assert.deepEqual(outgoing,frame);
       yield outgoing;
     }else yield frame;
@@ -89,6 +93,10 @@ async function* frames(){
     max:Math.round(lag.at(-1)),end:Math.round(end)
   });
 }
+globalThis.attachDesk=(_,options)=>{
+  onAudio=options?.onAudio;
+  return globalThis.probeDesk;
+};
 globalThis.probeDesk={input:frames(),notify(m){
   messages.push(m);
   const before=audio.length;
@@ -102,13 +110,16 @@ globalThis.probeDesk={input:frames(),notify(m){
 },end(){}};
 globalThis.probeLink={send(cmd,cue){
   commands.push(cmd);
-  if(cmd==='stop')stoppedAt=messages.length;
-  if(cue)setTimeout(()=>cue(cmd==='owner'?'person':'blocked'),80);
+  if(cmd==='stop' && stoppedAt===undefined){
+    stoppedAt=messages.length;
+    stoppedAudio=audio.length;
+  }
+  if(cue)callbacks.push(sleep(80).then(()=>cue(cmd==='owner'?'person':'blocked')));
 },async flush(){}};
 let intercepted=0;
 registerHooks({load(url,context,next){
   const source=url.endsWith('/scripts/vivic-link.mjs')?'export const connectSender=()=>globalThis.probeLink;':
-    url.endsWith('/scripts/vivic-desk.mjs')?'export const openDesk=()=>globalThis.probeDesk;':null;
+    url.endsWith('/scripts/vivic-desk.mjs')?'export const openDesk=globalThis.attachDesk;':null;
   if(!source)return next(url,context);
   intercepted++;
   return {source,format:'module',shortCircuit:true};
@@ -117,9 +128,13 @@ await Promise.all([import('./vivic-link.mjs'),import('./vivic-desk.mjs')]);
 assert.equal(intercepted,2);
 process.argv=[process.execPath,'vivic-stream.mjs','--desk','--jira'];
 await import('./vivic-stream.mjs');
-await sleep(100); // Also observe callbacks still pending when the stream drains.
+// Await every simulated Jira callback, including any queued before Stop.
+await Promise.all(callbacks);
+await sleep(100);
 assert.ok(Number.isInteger(stoppedAt),'missing stop command');
 assert.ok(!messages.slice(stoppedAt).some(m=>m.clip),'late reply after stop');
+assert.ok(!audio.slice(stoppedAudio).some(line=>/^audio (playing|resumed|manual-resume) /.test(line)),
+  'playback restarted after stop');
 console.error(messages.filter(m=>m.text||m.clip),commands);
 if(recover){
   console.error('Virtual playback',audio);
@@ -134,9 +149,19 @@ if(recover){
   assert.deepEqual(messages.filter(m=>m.text).map(m=>m.label),['Question cancelled','control']);
 }else{
   assert.deepEqual(messages.filter(m=>'paused' in m).map(m=>m.paused),[true,false]);
+  console.error('Virtual playback',audio,'offsets',desk.offsets);
   const late=messages.some(m=>m.label==='Question cancelled');
+  assert.equal(late,false,'Owner question safely cancelled but the six-turn sequence did not finish');
   assert.deepEqual(messages.filter(m=>m.text).map(m=>m.label),
-    ['Jira · blockers','Playback paused','ack','Resume requested',late?'Question cancelled':'Jira · owner','control']);
-  assert.deepEqual(messages.filter(m=>m.clip).map(m=>m.clip),late?['blocked']:['blocked','person']);
-  assert.deepEqual(commands.filter(c=>c!=='interrupt'),late?['blockers','stop']:['blockers','owner','stop']);
+    ['Jira · blockers','Playback paused','ack','Resume requested','Jira · owner','control']);
+  assert.deepEqual(messages.filter(m=>m.clip).map(m=>m.clip),['blocked','person']);
+  assert.deepEqual(commands.filter(c=>c!=='interrupt'),['blockers','owner','stop']);
+  assert.deepEqual(audio.map(p=>p.split(' ')[1]),['playing','paused','resumed','paused','cancelled','playing','paused','cancelled']);
+  const [started,held,resumed]=audio.map(p=>Number(p.split(' ')[2]));
+  assert.ok(held>started && resumed>held);
+  assert.equal(desk.offsets.length,3);
+  assert.equal(desk.offsets[0],0);
+  assert.ok(Math.abs(desk.offsets[1]*1000-(held-started))<1,'Resume must continue the same audio offset');
+  assert.equal(desk.offsets[2],0);
+  assert.ok(resumed>=messages.find(m=>m.paused===false).throughMs,'Premature resume');
 }

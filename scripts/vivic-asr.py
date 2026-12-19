@@ -14,7 +14,7 @@ import websockets
 from faster_whisper import WhisperModel
 from faster_whisper.vad import get_speech_timestamps, VadOptions
 from overlap_stop import overlap_stop, affirmative_kind, possible_mixture, late_mixture, isolated_ack
-from short_turn import buffered_onset, decode_turn, trim_unconfirmed, TurnPreview
+from short_turn import bounded_turn, buffered_onset, decode_turn, trim_unconfirmed, TurnPreview
 
 root = Path(__file__).resolve().parents[1] / "work"
 revision = "vivic-live" if os.getenv("RELAY_VIVIC_BASELINE") == "1" else "ae2f295f2"
@@ -46,6 +46,10 @@ def transcribe(decoder, audio):
 
 
 def decode(audio):
+    if threads==1:
+        fast = bounded_turn(audio, transcribe, finalizer, short_model)
+        if fast:
+            return fast
     return decode_turn(audio, transcribe, finalizer, short_model if threads==1 else None)
 
 

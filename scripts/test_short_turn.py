@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import Mock
 import numpy as np
-from short_turn import buffered_onset, decode_turn, trim_unconfirmed, TurnPreview
+from short_turn import bounded_turn, buffered_onset, decode_turn, trim_unconfirmed, TurnPreview
 
 
 class ShortTurnTest(unittest.TestCase):
@@ -65,6 +65,60 @@ class ShortTurnTest(unittest.TestCase):
 
     def test_missing_optional_model(self):
         self.run_turn('Stop.', ['base'], compact=None)
+
+
+class BoundedTurnTest(unittest.TestCase):
+    class Decoder:
+        def __init__(self, name):
+            self.name = name
+
+        def encode(self, features):
+            return features
+
+    def check_turn(self, size, candidate, model):
+        audio = np.arange(size, dtype=np.float32)
+        base, tiny = self.Decoder("base"), self.Decoder("tiny")
+        matrix = np.arange(80*3000, dtype=np.float32).reshape(80, 3000)
+        seen = []
+
+        def transcribe(decoder, pcm):
+            self.assertIs(pcm, audio)
+            self.assertIsNot(decoder, base)
+            self.assertIsNot(decoder, tiny)
+            seen.append(decoder.name)
+            encoded = decoder.encode(matrix)
+            self.assertTrue(encoded.flags.c_contiguous)
+            np.testing.assert_array_equal(encoded, matrix[:, :1500])
+            return candidate
+
+        result = bounded_turn(audio, transcribe, base, tiny)
+        self.assertEqual(seen, [model] if model else [])
+        for decoder in (base, tiny):
+            self.assertIs(decoder.encode(matrix), matrix)
+        return result
+
+    def test_preserve_audio_and_encoder_for_both_paths(self):
+        for size, text, name in [(32000, "Resume.", "tiny"),
+                                 (32001, "Relay, who owns it?", "base"),
+                                 (64000, "Hey Vivic, what is blocking us?", "base")]:
+            self.assertEqual(self.check_turn(size, text, name), text)
+
+    def test_ambiguous_commands_and_plans_must_use_regular_decode(self):
+        for size, text, name in [(0, "", None), (64001, "Relay, who owns it?", None),
+                                 (32000, "Stop. Cancel Android.", "tiny"),
+                                 (24000, "Yes.", "tiny"), (24000, "Resume. //", "tiny"),
+                                 (42000, "Hey really, what is blocking us?", "base"),
+                                 (42000, "What is blocking us?", "base"),
+                                 (42000, "Stop.", "base"), (42000, "Android at 5%.", "base")]:
+            self.assertIsNone(self.check_turn(size, text, name))
+
+    def test_incompatible_encoder_and_absent_tiny_use_regular_path(self):
+        base = self.Decoder("base")
+        transcribe = Mock(side_effect=RuntimeError("fixed encoder length"))
+        self.assertIsNone(bounded_turn(bytes(32000), transcribe, base, None))
+        transcribe.assert_not_called()
+        self.assertIsNone(bounded_turn(bytes(48000), transcribe, base, None))
+        transcribe.assert_called_once()
 
 
 class TurnPreviewTest(unittest.IsolatedAsyncioTestCase):

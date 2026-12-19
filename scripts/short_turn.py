@@ -40,6 +40,35 @@ SHORT_TURN = re.compile(
     r"|(?:who|what|which|where|when|how|why)\b[^.?!]*\?", re.I)
 
 
+# The 16 kHz meeting finalizer normally pads even a two-second question to
+# 30 seconds. Keep at least eleven seconds of trailing context for the bounded
+# question path. Compact turns keep the original control vocabulary.
+DIRECT_QUESTION = re.compile(
+    r"(?:hey +)?(?:relay|vivic)[,: ]+(?:who|what|which|where|when|how|why)\b[^.?!/]*\?", re.I)
+
+
+def bounded_turn(audio, transcribe, normal, compact):
+    from copy import copy
+    if not 0 < len(audio) <= 64000:
+        return None
+    short=len(audio)<=32000
+    model=compact if short else normal
+    if model is None:
+        return None
+    try:
+        # The copy shares weights but not the method override. Concurrent
+        # recognition and retries always keep the original decoder.
+        decoder = copy(model)
+        if decoder is model:
+            return None
+        encode = model.encode
+        decoder.encode = lambda x: encode(np.ascontiguousarray(x[..., :1500]))
+        candidate = transcribe(decoder, audio)
+    except (AttributeError, TypeError, RuntimeError, ValueError):
+        return None
+    return candidate if (SHORT_TURN if short else DIRECT_QUESTION).fullmatch(candidate) else None
+
+
 def decode_turn(audio, transcribe, normal, compact):
     # Recheck ambiguous speech on the same 16 kHz PCM. Never repair the
     # wake word in text or splice guesses from separate recognizers.
