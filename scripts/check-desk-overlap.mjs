@@ -108,23 +108,32 @@ const lead=4000;
 const question=wav.subarray(offset,offset+lead*rate);
 assert.equal(question.length,lead*rate);
 const duration=lead+3000;
+// Operator actions in known failed cases must never count as automatic hits.
+const manual=process.argv.includes('--manual-recovery');
+if(manual)assert.ok(!strict && pairs===24);
+const schedule=manual?[0,1,4,28]:Array.from({length:2*pairs},(_,i)=>i);
+const commands=[];
 const onsets=[],offsets=[],log=[];
 let start,throughMs,inputMs=0;
 function record(type){
   log.push({type,ms:performance.now()-start,inputMs,throughMs});
 }
-let outbound;
+let outbound,onAudio;
 const desk=setup({onPacket(packet){
   if(typeof packet!=='string')outbound=Buffer.from(packet);
-  else if(packet.startsWith('audio '))record('audio-'+packet.split(' ')[1]);
+  else if(packet.startsWith('audio ')){
+    onAudio?.(packet);
+    record('audio-'+packet.split(' ')[1]);
+  }
 }});
 desk.ui('consent').checked=true;
 await desk.ui('start').onclick();
 async function* frames(){
   start=performance.now();
-  for(let i=0;i<2*pairs;i++){
-    const clip=pcm.subarray(i*3000*rate,(i+1)*3000*rate);
-    const offsetMs=deskOnsetMs(clip,i>=pairs);
+  for(const [i,index] of schedule.entries()){
+    const clip=pcm.subarray(index*3000*rate,(index+1)*3000*rate);
+    const offsetMs=deskOnsetMs(clip,index>=pairs);
+    let acted=false,available=0;
     offsets.push(offsetMs);
     const data=Buffer.concat([question,clip]);
     for(let pos=0;pos<data.length;pos+=640){
@@ -138,6 +147,20 @@ async function* frames(){
       desk.frame(new Int16Array(data.buffer.slice(data.byteOffset+pos,data.byteOffset+pos+640)));
       assert.equal(outbound?.length,640);
       desk.advance(.02);
+      if(manual && !acted && pos/rate>=lead+offsetMs){
+        const button=desk.ui('continueReply');
+        available=button.hidden||button.disabled?0:available+1;
+        if(available===11){
+          const resume=index>=pairs;
+          const before=commands.length;
+          record('operator');
+          let handled=false;
+          desk.key({key:resume?'Enter':'Escape',shiftKey:resume,preventDefault(){handled=true;}});
+          assert.ok(handled);
+          assert.equal(commands.length,before);
+          acted=true;
+        }
+      }
       yield outbound;
     }
   }
@@ -145,6 +168,10 @@ async function* frames(){
   // to the last case, which has the same budget as every preceding one.
   inputMs=Infinity;
 }
+globalThis.attachTestDesk=(_,options)=>{
+  onAudio=options?.onAudio;
+  return globalThis.mockDesk;
+};
 globalThis.mockDesk={input:frames(),end(){},notify(m){
   if(m.cancel)record('cancel');
   if(m.clip)record('clip');
@@ -164,13 +191,14 @@ globalThis.mockDesk={input:frames(),end(){},notify(m){
   try{desk.receive(m);}finally{throughMs=undefined;}
 }};
 globalThis.mockLink={send(cmd,reply){
+  commands.push(cmd);
   record(cmd);
   if(reply)setTimeout(()=>reply('blocked'),80);
 },async flush(){}};
 let intercepted=0;
 registerHooks({load(url,context,next){
   const source=url.endsWith('/scripts/vivic-link.mjs')?'export const connectSender=()=>globalThis.mockLink;':
-    url.endsWith('/scripts/vivic-desk.mjs')?'export const openDesk=()=>globalThis.mockDesk;':null;
+    url.endsWith('/scripts/vivic-desk.mjs')?'export const openDesk=globalThis.attachTestDesk;':null;
   if(!source)return next(url,context);
   intercepted++;
   return {source,format:'module',shortCircuit:true};
@@ -180,7 +208,26 @@ assert.equal(intercepted,2);
 process.argv=[process.execPath,'vivic-stream.mjs','--desk','--jira'];
 await import('./vivic-stream.mjs');
 await sleep(100);
-assert.equal(onsets.length,2*pairs);
+assert.equal(onsets.length,schedule.length);
+if(manual){
+  for(const [i,index] of schedule.entries()){
+    const events=log.filter(e=>e.ms>=i*duration && (i===schedule.length-1||e.ms<(i+1)*duration));
+    const cue=events.find(e=>e.type==='clip');
+    const after=events.filter(e=>cue && e.ms>=cue.ms);
+    const act=after.find(e=>e.type==='operator');
+    const expected=index>=pairs?'audio-manual-resume':'audio-cancelled';
+    const audio=after.filter(e=>e.type.startsWith('audio-')).map(e=>e.type);
+    console.log(JSON.stringify({index,operatorMs:act?Math.round(act.ms-onsets[i]):null,audio}));
+    assert.equal(events.filter(e=>e.type==='clip').length,1);
+    assert.ok(act && act.ms>onsets[i]);
+    assert.deepEqual(audio,['audio-playing','audio-paused',expected]);
+    assert.equal(after[after.indexOf(act)+1]?.type,expected);
+  }
+  assert.equal(commands.filter(c=>c==='blockers').length,schedule.length);
+  assert.ok(commands.every(c=>c==='blockers'||c==='interrupt'));
+  console.log('Scripted manual recovery only',JSON.stringify({cases:schedule.length,commands}));
+  return;
+}
 const errors=[],results=[];
 for(const [i,at] of onsets.entries()){
   const events=log.filter(e=>e.ms>=i*duration && (i===onsets.length-1||e.ms<(i+1)*duration));

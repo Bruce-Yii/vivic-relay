@@ -369,6 +369,12 @@ if __name__ == '__main__':
             raise SystemExit('Use --negatives alone for offline negative controls')
         raise SystemExit(int(check_negatives()))
     flags = set(sys.argv[1:])
+    if flags == {'--manual-recovery'}:
+        import subprocess
+        pcm = (np.concatenate(cases())*32767).astype('<i2').tobytes()
+        subprocess.run(['node','scripts/check-desk-overlap.mjs',str(PAIRS),'--manual-recovery'],
+                       cwd=WORK.parent, input=pcm, check=True)
+        raise SystemExit(0)
     if '--backgrounds' in flags:
         import subprocess
         if flags - {'--backgrounds', '--trace', '--with-speech'}:

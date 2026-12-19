@@ -610,3 +610,32 @@ test('stationary hiss does not hold playback or hide the next voiced turn',async
   assert.deepEqual(f.actions,['start','stop']);
   assert.equal(f.packets.filter(p=>typeof p!=='string').length,65);
 });
+
+test('Shift+Enter resumes only the visible held suffix, once, without a sender command',async()=>{
+  const {f,button}=await quietHold();
+  const before=f.packets.length;
+  let handled=0;
+  const key={key:'Enter',shiftKey:true,preventDefault(){handled++;}};
+  for(const guard of [{repeat:true},{isComposing:true},{ctrlKey:true},{altKey:true},
+      {metaKey:true},{defaultPrevented:true},{shiftKey:false},{target:{isContentEditable:true}}]){
+    f.key({...key,...guard});
+  }
+  assert.equal(handled,0);
+  assert.equal(button.hidden,false);
+  f.key(key);
+  f.key(key);
+  assert.equal(handled,1);
+  assert.deepEqual(f.offsets,[0,.375]);
+  assert.deepEqual(f.packets.slice(before),['audio manual-resume 900']);
+  assert.equal(button.hidden,true);
+});
+
+test('keyboard recovery cannot override another speaker, explicit pause, mute or expiry',async()=>{
+  for(const change of [f=>f.frame(),f=>f.receive({paused:true,throughMs:900}),
+      f=>f.ui('mute').onclick(),f=>f.ui('stopReply').onclick(),f=>f.advance(10)]){
+    const {f}=await quietHold();
+    change(f);
+    f.key({key:'Enter',shiftKey:true,preventDefault(){assert.fail('not available');}});
+    assert.deepEqual(f.offsets,[0]);
+  }
+});

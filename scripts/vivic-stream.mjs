@@ -17,7 +17,7 @@ const {loadConfig}=await import(`../work/vivic-live/${revision}/src/config.ts`);
 const {RealtimeSession}=await import(`../work/vivic-live/${revision}/src/session.ts`);
 const {LocalStreamingAsr}=await import(`../work/vivic-live/${revision}/src/providers/localSpeech.ts`);
 const fastControl=revision==='vivic-live'?null:(await import(`../work/vivic-live/${revision}/src/controls.ts`)).classifyFastControl;
-import {likelyReply,shouldRevise,delayedAck,overlapControl,stopEvidence,keywordStart,guardedAck} from './vivic-floor.mjs';
+import {likelyReply,shouldRevise,delayedAck,overlapControl,stopEvidence,keywordStart,guardedAck,manualRecovery} from './vivic-floor.mjs';
 import {makeRoom} from '../src/forge-app/src/live/room.js';
 import {readMeeting} from '../src/forge-app/src/core/meeting.js';
 
@@ -101,6 +101,7 @@ try{
   const rows=[],events=[],errors=[],requests=[];
   let finalStart=0,finalEnd=0,stopAt=0;
   const stops=stopEvidence();
+  const recovery=manualRecovery();
   let uncertain=null;
   const superseded=()=>finalEnd>0 && finalEnd<stopAt;
   const room=makeRoom(async action=>{
@@ -238,6 +239,13 @@ try{
         return;
       }
       const audioStop=overlapControl(row.text,row.kind,finalStart,finalEnd,stops.hits);
+      const covered=recovery.covers(row,finalStart,finalEnd,questionAt);
+      if(covered && desktop && pendingReply && !interrupted && !paused && !fastStop &&
+          !audioStop && elapsed()<replyUntil){
+        desk.notify({text:row.text,label:row.kind});
+        if(timing)console.error('Manual decision preserved',finalStart,finalEnd,sent/32);
+        return;
+      }
       if(audioStop){
         row.playback='stop';
         e={...e,data:{...e.data,playback:'stop'}};
@@ -315,7 +323,7 @@ try{
     }
     if(desktop){
       const {openDesk}=await import('./vivic-desk.mjs');
-      desk=await openDesk(sender);
+      desk=await openDesk(sender,{onAudio:line=>recovery.audio(line)});
     }
     for await(const data of desk?.input??capture?.stdout??process.stdin){
       const b=Buffer.concat([rest,data]);

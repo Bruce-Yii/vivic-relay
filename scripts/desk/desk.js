@@ -54,7 +54,15 @@ function cancelReply(expired=false){
 // decode finishes so neither a late result nor a soft resume can replay it.
 $('stopReply').onclick=()=>cancelReply();
 window.addEventListener('keydown',event=>{
-  if(event.key!=='Escape'||event.repeat||event.isComposing||!reply||closed)return;
+  if(event.repeat||event.isComposing||event.defaultPrevented||!reply||closed)return;
+  if(event.key==='Enter' && event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey){
+    if(event.target?.isContentEditable || continueButton.hidden ||
+       continueButton.disabled || !canContinue())return;
+    event.preventDefault();
+    continueButton.click();
+    return;
+  }
+  if(event.key!=='Escape')return;
   event.preventDefault();
   cancelReply();
 });

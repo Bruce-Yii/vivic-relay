@@ -9,7 +9,7 @@ export function setup({aec=true,pending,reference,onPacket}={}){
   let socket,worklet,clock,stops=0;
   const track={enabled:true,stop(){stops++;},getSettings:()=>({echoCancellation:aec})};
   const stream={getAudioTracks:()=>[track],getTracks:()=>[track]};
-  const ui=id=>elements[id]??={files:[],children:[],append(){},appendChild:e=>e,
+  const ui=id=>elements[id]??={files:[],children:[],click(){if(!this.disabled)this.onclick?.();},append(){},appendChild:e=>e,
     prepend(item){this.children.unshift(item);},
     get lastChild(){return {remove:()=>this.children.pop()};}};
   const match=vm.runInNewContext(code+'\nmatchesPlayback',{

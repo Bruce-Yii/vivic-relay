@@ -22,6 +22,34 @@ export function shouldRevise(text,kind){
   return kind==='correction'||(kind==='statement' &&
     /%|\b(?:release|rollout|deploy|android|ios|cancel|pause|percent|ship|revert|rollback|launch)\b/i.test(text));
 }
+// A late ordinary statement can refer to the very hold the operator
+// already resolved. Keep its transcript, without undoing that local choice.
+// The input clock is shared by the desk and ASR. Never infer an action.
+export function manualRecovery(){
+  let held,decision;
+  return {
+    audio(line){
+      const [,phase,value]=line.split(' ');
+      const at=Number(value);
+      decision=phase==='manual-resume' && Number.isFinite(held) &&
+        at>=held+800 && at-held<=9000 ? {held,at}:undefined;
+      held=phase==='paused'?at:undefined;
+    },
+    // A subsecond one-word fragment in a held clip is not permission
+    // to play. Leave the same short manual decision window open.
+    covers(row,start,end,questionAt){
+      const undecided=Number.isFinite(held) && end-start<=600 &&
+        /^\p{L}+[,.!]*$/u.test(row.text.trim());
+      const last=decision || (undecided?{held,at:end}:null);
+      decision=undefined;
+      return !!last && row.kind==='statement' && !shouldRevise(row.text,row.kind) &&
+        !/\b(?:wait|stop|hold|resume|continue|actually|change|instead|correction|relay|who|why|what|no|never|enough|quiet|silence|abort|end|skip|mute)\b|[?？]/iu.test(row.text) &&
+        Number.isFinite(start) && Number.isFinite(end) && start>=questionAt &&
+        last.held>=questionAt && end>start && end>=last.held && end<=last.at;
+    }
+  };
+}
+
 // Bind a detector hit to this utterance, never to whichever final arrives
 // next. Keep the transcript and the playback decision separate.
 export function overlapControl(text,kind,start,end,hits){

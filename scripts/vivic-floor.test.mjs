@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {likelyReply,shouldRevise,delayedAck,overlapControl,stopEvidence,keywordStart,guardedAck} from './vivic-floor.mjs';
+import {likelyReply,shouldRevise,delayedAck,overlapControl,stopEvidence,keywordStart,guardedAck,manualRecovery} from './vivic-floor.mjs';
 
 test('readback templates do not become corrections, but explicit takeovers still win',()=>{
   assert.ok(likelyReply('This issue is assigned to an application account. Assign a person and review the new version before handing off.','owner'));
@@ -78,5 +78,51 @@ test('a possible overlap only vetoes acknowledgments in this speech interval',()
     [span,4200,5800,6000],[span,4200,4300,4800],[span,4200,5300,7000],
     [span,4200,5500,5500],[span,4200,NaN,6000],[{start:5000,end:5400},4200,5000,5560]]){
     assert.equal(guardedAck(...args),false);
+  }
+});
+
+test('manual continuation covers only the older statement and only once',()=>{
+  const row={kind:'statement',text:'An ordinary remark.'};
+  const armed=()=>{
+    const m=manualRecovery();
+    m.audio('audio paused 1500');
+    m.audio('audio manual-resume 3000');
+    return m;
+  };
+  const ok=armed();
+  assert.equal(ok.covers(row,1100,2500,1000),true);
+  assert.equal(ok.covers(row,1100,2500,1000),false);
+  for(const [a,b,q] of [[900,2500,1000],[1200,1499,1000],[1100,3001,1000],
+      [1500,1500,1000],[NaN,2200,1000],[2000,2100,1800]]){
+    assert.equal(armed().covers(row,a,b,q),false);
+  }
+  for(const phase of ['cancelled','ended','failed','playing','paused','held']){
+    const m=armed();
+    m.audio('audio '+phase+' 3100');
+    assert.equal(m.covers(row,1100,2500,1000),false);
+  }
+  for(const kind of ['control','question','correction','ack']){
+    assert.equal(armed().covers({...row,kind},1100,2500,1000),false);
+  }
+  for(const text of ['Stop.','Wait!','Hold on.','5% only.','Roll back?','Android instead.','Actually, no.']){
+    assert.equal(armed().covers({...row,text},1100,2500,1000),false);
+  }
+  const missing=manualRecovery();
+  missing.audio('audio manual-resume 3000');
+  assert.equal(missing.covers(row,1100,2500,1000),false);
+});
+
+test('a short ambiguous fragment leaves only an existing operator decision open',()=>{
+  const check=(text,end=2500,phase='paused')=>{
+    const m=manualRecovery();
+    m.audio('audio '+phase+' 1500');
+    return m.covers({kind:'statement',text},1900,end,1000);
+  };
+  assert.equal(check('You.'),true);
+  assert.equal(check('Maybe'),true);
+  assert.equal(check('Maybe',2501),false);
+  assert.equal(check('You.',2500,'playing'),false);
+  for(const text of ['You go.','Stop','Pause','No!','Abort','You?','Android','Release.','Mute']){
+    assert.equal(check(text),false,text);
   }
 });
