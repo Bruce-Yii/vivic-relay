@@ -255,7 +255,7 @@ try{
       if(desktop){
         if(holdAck){
           if(timing)console.error('Automatic resume withheld',finalStart,finalEnd);
-        }else if(row.kind==='ack'&&!fastStop&&!audioStop)desk.notify({resume:true,throughMs:finalEnd});
+        }else if(row.kind==='ack'&&!fastStop&&!audioStop)desk.notify({resume:true,acknowledgment:true,throughMs:finalEnd});
         else{
           paused=false;
           if(state.query?.index!==state.turns[0]?.index)generation++;

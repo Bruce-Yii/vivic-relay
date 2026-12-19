@@ -18,7 +18,7 @@ Run `node scripts/check-desk-controls.mjs` from the root on Windows with Microso
 
 To check a Stop that arrives before the earlier question finishes decoding, run `node scripts/check-desk-controls.mjs 540` and then `node scripts/check-desk-controls.mjs 580`. Each command uses the first question and the final Stop from the same David fixture, separated by the indicated milliseconds of silence. Run them one at a time because they generate the same WAV file. A pass requires a cancelled question in the transcript, one Stop command, zero Jira reads and zero clip requests. The Jira transport and desk output are simulated. This checks command ordering, not speaker latency.
 
-Say “Pause playback” to hold a summary and “Resume” to continue. An explicit pause shows a Resume prompt. A temporary hold means the desk is still listening. After 3.4 seconds of quiet without a decision the desk drops the held reply. A paused clip expires after nine seconds from receipt, even with the microphone muted. Ask the question again for a fresh answer. “Stop” discards the clip. None of these commands authorizes a write.
+Say “Pause playback” to hold a summary and “Resume” to continue. An explicit pause shows a Resume prompt. A temporary hold means the desk is still listening. If another voice starts before the desk processes “Resume”, the earlier command cannot lift an explicit pause. A later acknowledgment also leaves it paused. Say “Resume” again after the interruption. After 3.4 seconds of quiet without a decision the desk drops the held reply. A paused clip expires after nine seconds from receipt, even with the microphone muted. Ask the question again for a fresh answer. “Stop” discards the clip. None of these commands authorizes a write.
 
 If noise interrupts a reply, say “Resume” during the temporary hold to hear the rest or “Stop” to discard it. A spoken restart needs a fresh command covering the latest speech followed by at least 120 ms of quiet. An earlier command cannot release a later interruption. **Continue reply** appears after 800 ms of quiet. Click it or press **Shift + Enter** while the meeting desk has focus to hear the remaining audio once. Press **Esc** to discard the answer instead. New speech hides the button. Muting, an explicit pause, cancellation and expiry prevent manual playback. The local log reports this action as `audio manual-resume`, separately from automatic recovery.
 
@@ -38,6 +38,26 @@ Both commands select the same additional speakers, disjoint from the original re
 To isolate a miss, run `python scripts/check-stop-holdout.py --extra --stream --audit-pairs` and repeat with `--reserved`. The audit runs the keyword detector separately on each Stop, mixture and matching Yes. It fails on missing, repeated, premature or false detections. The original mixtures in both groups had zero clipped samples. The ratio is total recording energy, including background sound.
 
 The additional cohort missed indices 10 and 11 in the mixture. Index 10 triggered at 560 ms in isolation. Index 11 also failed in isolation. The reserved cohort missed index 3 in isolation and in the mixture, even though the full stream recovered that pair. These are zero-based indices. Both groups remain in the benchmark.
+
+### Playback after a missed Stop
+
+Run the commands below after generating the local question fixture with `node scripts/check-desk-controls.mjs`. Each pair uses the same Yes recording with the same lead in both trials. These checks drive the local speech recognizer and browser desk logic with virtual Web Audio and a simulated Jira response.
+
+```sh
+python scripts/check-stop-holdout.py --extra --stream --aligned --desk-stream --strict
+python scripts/check-stop-holdout.py --reserved --stream --aligned --desk-stream --strict
+```
+
+The harness compares virtual source starts and stops with the desk's playback reports, including actions after the final input frame. A second start at zero offset still counts as a restart. A held clip without a confirmed Stop fails the cancellation check. A pause before Stop onset cannot establish Stop latency. No microphone or physical speaker is used.
+
+The continuous run exposed a failure that the short replay missed. At index 11 the first speaker triggered a local hold before Stop. A final acknowledgment restarted playback 2,121 ms after Stop onset. Replaying the same audio and final event reproduced that restart. A transcript alone now cannot release the interrupted clip when its coverage extends more than one second past the local hold. This is measured on the input clock, so slow decoding of a short acknowledgment still permits playback. A long genuine acknowledgment may require an explicit “Resume”. The independent quiet-ack detector retains its acoustic checks. Replaying the failing event now leaves the clip held. This does not confirm a Stop.
+
+| Matched desk replay | Confirmed stops | Still held | Restarted during Stop | Yes recovered | Median / P95 cancellation |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Additional | 13/15 | 2 | 0 | 15/15 | 428.4 / 797.1 ms |
+| Reserved | 6/6 | 0 | 0 | 6/6 | 520.7 / 661.5 ms |
+
+Both strict checks failed. Indices 10 and 11 still lack Stop confirmation. The reserved median exceeded 500 ms. Cancellation timing includes successful trials only. In 15 of the 21 mixtures the virtual pause preceded Stop. These two full runs overlapped in time and used the one-second limit on both final and provisional acknowledgments. No provisional request reached the limit. The final code exempts independently checked quiet acknowledgments to preserve slower single voices. A focused rerun kept both misses paused, recovered both paired Yes controls and passed one additional external pair. These are repeated recordings, not additional participants.
 
 For an onset-matched stream, use `python scripts/check-stop-holdout.py --combined --aligned --trace`. The original command starts isolated Yes at 400 ms. This variant advances each control by the same 50–250 ms used in its mixture, verifies PCM equality up to the first added Stop sample and rejects clipping. It preserves the mixed input. Both runs reuse the same speakers. The matched replay also delivered 19/21 first events with a 440 ms median and 760 ms P95. The same two mixtures were missed. The 21 Yes controls produced zero false stops, and there were no duplicates or premature hits.
 

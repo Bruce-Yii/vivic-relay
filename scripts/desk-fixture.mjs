@@ -3,7 +3,7 @@ import vm from 'node:vm';
 import {readFileSync} from 'node:fs';
 const code=readFileSync(new URL('./desk/desk.js',import.meta.url),'utf8');
 
-export function setup({aec=true,pending,reference,onPacket}={}){
+export function setup({aec=true,pending,reference,onPacket,onSource}={}){
   const listeners={},elements={},packets=[],constraints=[],actions=[];
   const offsets=[];
   let socket,worklet,clock,stops=0;
@@ -19,7 +19,7 @@ export function setup({aec=true,pending,reference,onPacket}={}){
     fetch:async()=>({arrayBuffer:async()=>new ArrayBuffer(8)}),
     AudioContext:class{constructor(){clock=this;}currentTime=1;resume(){} close(){} audioWorklet={addModule(){}};createMediaStreamSource(){return {connect(){}};}
       decodeAudioData(){return reference?{sampleRate:16000,getChannelData:()=>reference}:{};}
-      createBufferSource(){return {connect(){},start(_,offset){offsets.push(offset);actions.push('start');},stop(){actions.push('stop');}};}},
+      createBufferSource(){return {connect(){},start(_,offset){offsets.push(offset);actions.push('start');onSource?.('start');},stop(){actions.push('stop');onSource?.('stop');}};}},
     AudioWorkletNode:class{constructor(){worklet=this;}port={};connect(){}disconnect(){}},
     navigator:{mediaDevices:{async getUserMedia(options){constraints.push(options);await pending;return stream;}}}
   });
@@ -27,7 +27,33 @@ export function setup({aec=true,pending,reference,onPacket}={}){
   receive({ready:true});
   return {ui,packets,track,key:event=>listeners.keydown(event),constraints,actions,offsets,receive,match,get stops(){return stops;},
     advance(seconds){clock.currentTime+=seconds;},
-    frame(samples=new Int16Array(320).fill(12345)){worklet.port.onmessage({data:samples.buffer});}};
+    frame(samples=new Int16Array(320).fill(12345)){
+      const {buffer,byteOffset,byteLength}=samples;
+      const data=byteLength===buffer.byteLength?buffer:buffer.slice(byteOffset,byteOffset+byteLength);
+      worklet.port.onmessage({data});
+    }};
+}
+
+// The virtual sink has no natural end. Compare every source transition
+// against the corresponding desk message, including inter-trial gaps.
+export function playbackMismatch(log){
+  let active=false,pending=null;
+  for(const {type} of log){
+    if(type==='source-start'||type==='source-stop'){
+      if(pending||active===(type==='source-start'))return 'unexpected '+type;
+      pending=type;
+    }else if(['audio-playing','audio-resumed','audio-manual-resume'].includes(type)){
+      if(pending!=='source-start')return 'missing source start';
+      active=true;
+      pending=null;
+    }else if(type==='audio-paused'||type==='audio-cancelled'){
+      if(type==='audio-cancelled'&&!active&&!pending)continue;
+      if(pending!=='source-stop')return 'missing source stop';
+      active=false;
+      pending=null;
+    }else if(pending)return 'unreported '+pending;
+  }
+  return pending?'unreported '+pending:null;
 }
 
 // Each Stop starts at 400 ms. Some control cohorts retain the affirmative's
@@ -49,7 +75,7 @@ export function deskWindow(log,index,duration,last=false){
   for(const e of log){
     if(e.ms<start)continue;
     if(e.ms<end && Number.isFinite(e.inputMs))events.push(e);
-    else if(last && /^(?:audio-|stop$|cancel$|pause$|interrupt$|clip$|blockers$)/.test(e.type))late.push(e.type);
+    else if(last && /^(?:source-|audio-|stop$|cancel$|pause$|interrupt$|clip$|blockers$)/.test(e.type))late.push(e.type);
   }
   return {events,late};
 }
@@ -100,12 +126,19 @@ export function deskTimings(rows){
   return counts;
 }
 
+// A second source start after the initial cue is a restart even when
+// the audio clock had not advanced or the operator triggered it.
+export function restarted(audio){
+  return audio.some((type,i)=>type==='audio-resumed'||type==='audio-manual-resume'||
+    (i>0 && type==='audio-playing'));
+}
+
 /** Count unsafe restarts and unresolved holds separately from confirmed stops. */
 export function stopPlayback(rows){
   const stops=rows.filter(row=>row.expected==='stop');
   const resumed=[],held=[],other=[];
   for(const row of stops){
-    if(row.audio.includes('audio-resumed'))resumed.push(row.i);
+    if(restarted(row.audio))resumed.push(row.i);
     else if(row.audio.at(-1)==='audio-paused')held.push(row.i);
     else if(row.reasons.length)other.push(row.i);
   }

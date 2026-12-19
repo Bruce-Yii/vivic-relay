@@ -1,7 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {deskWindow,setup,deskOnsetMs,deskMetrics,deskTimings,checkResume,stopPlayback} from './desk-fixture.mjs';
+import {deskWindow,setup,deskOnsetMs,deskMetrics,deskTimings,checkResume,stopPlayback,playbackMismatch} from './desk-fixture.mjs';
 import {setImmediate as flush} from 'node:timers/promises';
+
+test('an unreported restart cannot hide behind a cancellation packet',()=>{
+  const log=['source-start','audio-playing','source-stop','audio-paused','audio-cancelled'];
+  const check=(...types)=>playbackMismatch(types.map(type=>({type})));
+  assert.equal(check(...log),null);
+  assert.equal(check(...log,'source-start'),'unreported source-start');
+  assert.equal(check(...log,'source-start','clip','audio-playing'),'unreported source-start');
+  assert.equal(check('source-start','audio-playing','audio-cancelled'),'missing source stop');
+  assert.equal(check(...log,'audio-resumed'),'missing source start');
+  assert.equal(check(...log,'source-start','audio-playing','source-stop','audio-cancelled'),null);
+});
 
 test('decoder drain cannot extend the last trial or hide a late action',()=>{
   const log=[
@@ -457,11 +468,15 @@ test('an explicit pause updates a speculative hold and expires even on mute',asy
 
 test('report a false resume even if followed by cancellation and keep holds as misses',()=>{
   const rows=['paused','resumed','playing','cancelled','resumed'].map((phase,i)=>({
-    i,expected:i===4?'ack':'stop',audio:['audio-playing','audio-'+phase],
+    i,expected:i===4?'ack':'stop',audio:phase==='playing'?['audio-playing']:['audio-playing','audio-'+phase],
     reasons:i<3?['missed stop']:[]
   }));
   rows[1].audio.push('audio-cancelled');
   assert.deepEqual(stopPlayback(rows),{trials:4,resumed:[1],held:[0],other:[2]});
+  for(const type of ['audio-playing','audio-manual-resume']){
+    rows[1].audio=['audio-playing','audio-paused',type,'audio-cancelled'];
+    assert.deepEqual(stopPlayback(rows).resumed,[1]);
+  }
 });
 
 async function quietHold(){
@@ -652,4 +667,84 @@ test('keyboard recovery cannot override another speaker, explicit pause, mute or
     f.key({key:'Enter',shiftKey:true,preventDefault(){assert.fail('not available');}});
     assert.deepEqual(f.offsets,[0]);
   }
+});
+
+test('a late Resume behind newer speech cannot turn explicit Pause into automatic playback',async()=>{
+  const {f}=await quietHold();
+  f.receive({paused:true,throughMs:900});
+  for(let i=0;i<6;i++)f.frame();
+  for(let i=0;i<8;i++)f.frame(new Int16Array(320));
+  f.receive({paused:false,fromMs:900,throughMs:940});
+  f.receive({resume:true,throughMs:1160});
+  assert.deepEqual(f.offsets,[0]);
+  assert.match(f.ui('playback').textContent,/paused/);
+  for(let i=0;i<20;i++)f.frame(new Int16Array(320));
+  f.receive({continueHeld:true,fromMs:1180,throughMs:1460});
+  assert.deepEqual(f.offsets,[0,.375]);
+});
+
+test('resuming in the same audio clock tick still counts as a restart',async()=>{
+  const f=setup();
+  f.ui('consent').checked=true;
+  await f.ui('start').onclick();
+  f.receive({clip:'blocked'});
+  await flush();
+  f.receive({paused:true});
+  f.receive({paused:false});
+  assert.deepEqual(f.offsets,[0,0]);
+  assert.equal(f.packets.at(-1),'audio resumed 0');
+});
+
+test('a short foreground onset also blocks a stale explicit Resume before the five-frame hold',async()=>{
+  for(const frames of [2,3,4]){
+    const {f}=await quietHold();
+    f.receive({paused:true,throughMs:900});
+    for(let i=0;i<frames;i++)f.frame();
+    f.receive({paused:false,fromMs:600,throughMs:900});
+    assert.deepEqual(f.offsets,[0]);
+    for(let i=0;i<10;i++)f.frame(new Int16Array(320));
+    f.receive({continueHeld:true,fromMs:600,throughMs:900});
+    assert.deepEqual(f.offsets,[0]);
+    for(const malformed of [{},{fromMs:1000,throughMs:990},{throughMs:1100}]){
+      f.receive({continueHeld:true,...malformed});
+      assert.deepEqual(f.offsets,[0]);
+    }
+    f.receive({continueHeld:true,fromMs:920,throughMs:1100});
+    assert.deepEqual(f.offsets,[0,.375]);
+  }
+});
+
+test('a long acknowledgment cannot restart a held answer, even when its final covers all speech',async()=>{
+  for(const span of [1000,1001,1176]){
+    const {f,button}=await quietHold();
+    // The local hold began at 100 ms. Simulate a long decoder delay for
+    // both short and long final transcripts. Use audio time, not arrival.
+    for(let i=0;i<65;i++)f.frame(new Int16Array(320));
+    f.receive({resume:true,acknowledgment:true,throughMs:100+span});
+    assert.deepEqual(f.offsets,span<=1000?[0,.375]:[0]);
+    if(span>1000){
+      assert.equal(button.disabled,false);
+      f.receive({continueHeld:true,fromMs:1500,throughMs:2050});
+      assert.deepEqual(f.offsets,[0,.375]);
+    }
+  }
+});
+
+test('an independently checked quiet acknowledgment can release a slow single voice',async()=>{
+  const {f}=await quietHold();
+  for(let i=0;i<20;i++)f.frame(new Int16Array(320));
+  f.receive({softResume:true,throughMs:1120});
+  assert.deepEqual(f.offsets,[0,.375]);
+});
+
+test('a replay frame forwards only the selected PCM view',async()=>{
+  const packets=[];
+  const f=setup({onPacket:data=>{if(typeof data!=='string')packets.push(data);}});
+  f.ui('consent').checked=true;
+  await f.ui('start').onclick();
+  const pcm=new Int16Array(960).fill(9000);
+  const selected=pcm.subarray(320,640).fill(0);
+  f.frame(selected);
+  assert.equal(packets.at(-1).byteLength,640);
+  assert.ok(new Int16Array(packets.at(-1)).every(sample=>sample===0));
 });

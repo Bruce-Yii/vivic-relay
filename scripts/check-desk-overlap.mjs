@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {registerHooks} from 'node:module';
 import {setTimeout as sleep} from 'node:timers/promises';
-import {deskWindow,setup,deskOnsetMs,deskMetrics,deskTimings,checkResume,stopPlayback} from './desk-fixture.mjs';
+import {deskWindow,setup,deskOnsetMs,deskMetrics,deskTimings,checkResume,stopPlayback,restarted,playbackMismatch} from './desk-fixture.mjs';
 
 const pairs=Number(process.argv[2]);
 const strict=process.argv.includes('--strict');
@@ -119,7 +119,7 @@ function record(type){
   log.push({type,ms:performance.now()-start,inputMs,throughMs});
 }
 let outbound,onAudio;
-const desk=setup({onPacket(packet){
+const desk=setup({onSource:action=>record('source-'+action),onPacket(packet){
   if(typeof packet!=='string')outbound=Buffer.from(packet);
   else if(packet.startsWith('audio ')){
     onAudio?.(packet);
@@ -209,6 +209,7 @@ process.argv=[process.execPath,'vivic-stream.mjs','--desk','--jira'];
 await import('./vivic-stream.mjs');
 await sleep(100);
 assert.equal(onsets.length,schedule.length);
+assert.equal(playbackMismatch(log),null,'Playback report and virtual source disagree: '+playbackMismatch(log));
 if(manual){
   for(const [i,index] of schedule.entries()){
     const {events,late}=deskWindow(log,i,duration,i===schedule.length-1);
@@ -243,7 +244,7 @@ for(const [i,at] of onsets.entries()){
   if(events.filter(e=>e.type==='clip').length!==1)reasons.push('reply count');
   if(audio[0]!=='audio-playing')reasons.push('no virtual playback');
   if(i<pairs){
-    if(audio.at(-1)!=='audio-cancelled'||audio.includes('audio-resumed'))reasons.push('playback not discarded');
+    if(audio.at(-1)!=='audio-cancelled'||restarted(audio))reasons.push('playback not discarded');
     if(cancels.length!==1||cancels[0].ms<at)reasons.push('cancel count or timing');
     if(stops.length!==1||stops[0].ms<at)reasons.push('stop count or timing');
   }else if(cancels.length||stops.length||after.some(e=>e.type==='interrupt')||

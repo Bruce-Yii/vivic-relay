@@ -103,7 +103,7 @@ function playReply(manual=false){
     item.reference=Float32Array.from({length:Math.floor(pcm.length/ratio)},(_,i)=>pcm[Math.floor(i*ratio)]);
   }
   src.start(0,item.offset);
-  report(manual?'manual-resume':item.offset?'resumed':'playing');
+  report(manual?'manual-resume':item.interruptedLocally?'resumed':'playing');
 }
 // Extra guard for residual playback after browser AEC. Compare a short
 // frame with the last 750 ms of the actual clip. A competing voice must
@@ -470,7 +470,13 @@ ws.onmessage=({data})=>{
   // it now considers playback active and sends the next Resume as continueHeld.
   const fresh=!muted && (lastUnmute===null || (Number.isFinite(event.fromMs) &&
     event.fromMs>=lastUnmute && event.fromMs<event.throughMs && event.throughMs<=frames*20));
-  if(event.continueHeld && paused && awaitingResume && fresh && current && quiet>=6){
+  // The foreground clock advances before the longer speculative hold.
+  // A timed command must also cover those first two to four frames.
+  const coversSpeech=current && (!Number.isFinite(event.throughMs) ||
+    (event.throughMs>=lastForegroundMs && event.throughMs<=frames*20));
+  const timed=Number.isFinite(event.fromMs) && event.fromMs>=0 &&
+    Number.isFinite(event.throughMs) && event.fromMs<event.throughMs;
+  if(event.continueHeld && paused && awaitingResume && timed && fresh && coversSpeech && quiet>=6){
     event.continueHeld=false;
     event.paused=false;
   }
@@ -483,7 +489,9 @@ ws.onmessage=({data})=>{
       playReply();
     }else event.label='Playback unchanged';
   }
-  if(event.paused===false && !fresh){
+  // A newer voice can overtake a decoded Resume just as mute can.
+  // Preserve explicit Pause until the sender supplies a fresh command.
+  if(event.paused===false && (!fresh || (paused && !coversSpeech))){
     awaitingResume=paused;
     event.label='Playback unchanged';
   }else if(typeof event.paused==='boolean'){
@@ -507,7 +515,12 @@ ws.onmessage=({data})=>{
   const settledBackground=ambientSince!==null && quiet>=6 && Number.isFinite(event.throughMs) &&
     event.throughMs>=ambientSince+120 && event.throughMs<lastForegroundMs;
   const listening=!muted && (!reply?.unmutedAt || event.throughMs>reply.unmutedAt);
-  if(event.resume && listening && (current||settledTail||settledBackground)){near=false;hot=strong=0;playReply();}
+  // A short acknowledgment can be decoded late. Only use its audio
+  // coverage: a long turn labelled Yes may have masked a second speaker.
+  // A separate quiet-ack signal already checks the audio for overlap.
+  const longAck=event.acknowledgment && reply?.interruptedLocally &&
+    event.throughMs-reply.heldAt>1000;
+  if(event.resume && !longAck && !paused && listening && (current||settledTail||settledBackground)){near=false;hot=strong=0;playReply();}
   // A provisional acknowledgment can only release a speculative pause.
   // Keep explicit Pause, a newer foreground voice and a cancelled source intact.
   if(event.softResume && listening && current && near && quiet>=6 && !paused && reply && !reply.source){

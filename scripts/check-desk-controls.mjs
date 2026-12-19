@@ -5,7 +5,7 @@ import {spawnSync} from 'node:child_process';
 import {readFileSync} from 'node:fs';
 import {setTimeout as sleep} from 'node:timers/promises';
 import assert from 'node:assert/strict';
-import {setup} from './desk-fixture.mjs';
+import {setup,playbackMismatch} from './desk-fixture.mjs';
 const speech=spawnSync('powershell.exe',['-NoProfile','-NonInteractive','-Command',`
   $ErrorActionPreference='Stop'
   Add-Type -AssemblyName System.Speech
@@ -54,9 +54,14 @@ if(gap||recover){
 const messages=[],commands=[];
 let outgoing,onAudio;
 const audio=[];
-const desk=!gap?setup({onPacket(packet){
+const transitions=[];
+const desk=!gap?setup({onSource:action=>transitions.push({type:'source-'+action}),onPacket(packet){
   if(typeof packet!=='string')outgoing=Buffer.from(packet);
-  else if(packet.startsWith('audio ')){audio.push(packet);onAudio?.(packet);}
+  else if(packet.startsWith('audio ')){
+    transitions.push({type:'audio-'+packet.split(' ')[1]});
+    audio.push(packet);
+    onAudio?.(packet);
+  }
 }}):null;
 if(desk){
   desk.ui('consent').checked=true;
@@ -131,6 +136,7 @@ await import('./vivic-stream.mjs');
 // Await every simulated Jira callback, including any queued before Stop.
 await Promise.all(callbacks);
 await sleep(100);
+assert.equal(playbackMismatch(transitions),null);
 assert.ok(Number.isInteger(stoppedAt),'missing stop command');
 assert.ok(!messages.slice(stoppedAt).some(m=>m.clip),'late reply after stop');
 assert.ok(!audio.slice(stoppedAudio).some(line=>/^audio (playing|resumed|manual-resume) /.test(line)),
