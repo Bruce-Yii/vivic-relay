@@ -51,6 +51,8 @@ def exercise(context, folder):
     click("Simulate acceptance as Sam")
     accepted = page.get_by_text(re.compile(r"Sam.*accepted · .+"))
     expect(accepted).to_be_visible()
+    click("Who owns it?")
+    expect(page.locator("#reply")).to_contain_text("Sam accepted the proposal in comment 1")
     page.locator("#draft").fill("Wait, hold both platforms until QA signs off.")
     click("Add turn")
     click("Check this turn")
@@ -64,6 +66,41 @@ def exercise(context, folder):
     expect(accepted).to_have_count(0)
     expect(button("Simulate acceptance as Sam")).to_be_enabled()
     print("PASS simulated acceptance stays on comment 1 after comment 2")
+
+    # Fill the transcript via the real form, then type a correction that
+    # cannot fit. Neither old action should survive the omitted statement.
+    for path in ("proposal", "receipt"):
+        page.reload()
+        draft = page.locator("#draft")
+        expect(draft).to_be_enabled()
+        draft.evaluate("""(input,count)=>{
+            for(let i=0;i<count;i++){
+                input.value="Yes.";
+                input.form.requestSubmit();
+            }
+        }""", 199 if path == "proposal" else 200)
+        if path == "proposal":
+            draft.fill("Both platforms at 25%.")
+            click("Add turn")
+            click("Check this turn")
+            expect(button("Simulate post")).to_be_enabled()
+        else:
+            click("Check latest handoff")
+            expect(button("Simulate acceptance as Sam")).to_be_enabled()
+        correction = "Wait, hold both platforms."
+        draft.fill(correction)
+        click("Add turn")
+        expect(page.locator("#phase")).to_have_text("Meeting full")
+        for label in ("Check latest handoff", "Check this turn", "Simulate acceptance as Sam", "Simulate post"):
+            expect(button(label)).to_have_count(0)
+        expect(draft).to_have_value(correction)
+        click("Clear session")
+        expect(draft).to_have_value(correction)
+        click("Add turn")
+        click("Check this turn")
+        expect(preview).to_contain_text("hold both platforms")
+        expect(preview).not_to_contain_text("25%")
+        print("PASS full meeting retires the old", path, "and keeps the unrecorded draft")
 
 
 if __name__ == "__main__":

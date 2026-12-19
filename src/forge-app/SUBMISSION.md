@@ -25,6 +25,6 @@ Its scoring weights are blocker 22, risk 11 and hint 4.
 ## How we built it
 
 The meeting runs on Forge in Jira. See the [source](src/live/) and [tests](tests/).
-Run npm run verify locally (410 tests plus documentation checks).
+Run npm run verify locally (413 tests plus documentation checks).
 
 `https://developer.atlassian.com/console/install/REDACTED`

@@ -158,7 +158,7 @@ export function bindTurn(draft,room){
     event.preventDefault();
     const value=draft.value;
     draft.value='';
-    room.accept(value);
+    if(room.accept(value)===false)draft.value=value;
   };
 }
 
@@ -319,15 +319,16 @@ export async function mount({invoke, context, createIssue, openJira}) {
     $('listen').textContent=active?'Stop listening':'Start listening';
     if(s.turns.length)transcript.clear();
     const importing=transcript.pending();
-    $('listen').disabled=s.posting || audio==='installing' || importing;
+    $('listen').disabled=s.posting || audio==='installing' || importing || (s.overflow && !active);
     $('pair').disabled=importing && !paired;
-    $('blockers').disabled=$('owner').disabled=importing || s.posting;
+    $('blockers').disabled=$('owner').disabled=importing || s.posting || s.overflow;
     $('lang').disabled=active || s.posting || audio==='installing';
     $('status').className=active?'muted on':'muted';
     $('status').textContent=audio==='listening'?'Listening':active?'Checking…':'Mic off';
     $('reset').disabled=s.posting;
     $('issues').disabled=$('directKey').disabled=$('openKey').disabled=s.posting;
-    $('add').disabled=$('draft').disabled=importing || (s.posting && !s.accepting);
+    $('draft').disabled=importing || (s.posting && !s.accepting);
+    $('add').disabled=$('draft').disabled || s.overflow;
     $('importer').hidden=!!s.turns.length || !key;
     $('importHint').textContent=!key || s.turns.length?'':importing?
       'Import or discard the transcript before continuing.':paired?
@@ -336,7 +337,8 @@ export async function mount({invoke, context, createIssue, openJira}) {
     $('count').textContent=s.turns.length+(s.turns.length===1?' turn':' turns');
     $('phase').textContent=s.withdrawing?'Withdrawing':s.accepting?'Accepting':s.reading?'Checking handoff':s.posting?'Posting':s.checking?'Checking Jira':s.checked?'Review':s.selected?'Check required':'Waiting';
     if(!key && s.example)$('phase').textContent='Local preview';
-    $('notice').textContent=s.error||s.notice;
+    if(s.overflow)$('phase').textContent='Meeting full';
+    $('notice').textContent=(s.overflow?'200 turns reached. New speech and text were not added. Clear session to review the latest plan. Your typed draft will stay. ':'')+(s.error||s.notice);
     const reply=$('reply');
     reply.replaceChildren();
     reply.hidden=!s.query;
@@ -346,11 +348,11 @@ export async function mount({invoke, context, createIssue, openJira}) {
       if(!key) node(reply,'p','Choose an issue first, then ask again.');
       else if(s.checking||s.refreshing||s.reading)node(reply,'p',zh?'正在核对 Jira…':'Checking Jira…');
       else if(s.evidence){
-        const message=answer(s.evidence,topic,zh);
+        const message=answer(s.evidence,topic,zh,s.handoff,s.sourceId);
         node(reply,'p',message);
         const controls=node(reply,'div','','row');
         button(controls,zh?'朗读回答':'Read answer aloud',()=>{
-          if(state.query===s.query && state.evidence===s.evidence && !state.refreshing &&
+          if(state.query===s.query && state.evidence===s.evidence && state.handoff===s.handoff && !state.refreshing &&
              !voice.read(message,zh?'zh-CN':'en-US'))$('message').textContent='No local voice for this language.';
         });
         button(controls,zh?'停止朗读':'Stop reading',voice.stopAudio);
@@ -380,7 +382,7 @@ export async function mount({invoke, context, createIssue, openJira}) {
     list.replaceChildren();
     review.replaceChildren();
     const labels={ack:'Acknowledgment',question:'Question',control:'Playback control',correction:'Possible correction',statement:'Statement'};
-    const choices=reviewChoices(s.turns);
+    const choices=s.overflow?new Map():reviewChoices(s.turns);
     for (const t of s.turns) {
       const choice=choices.get(t.index);
       const selected=s.selected?.index===t.index;
@@ -399,6 +401,12 @@ export async function mount({invoke, context, createIssue, openJira}) {
           if (innerWidth<741) $('right').scrollIntoView({block:'start'});
         },s.posting || !key || (selected && s.checking));
       }
+    }
+    if(s.overflow){
+      node(review,'h3','This meeting is full');
+      node(review,'p','A later turn could change the plan. Clear session and restate the complete decision before reviewing or accepting.');
+      if(s.posting)node(review,'p','A Jira request is still pending. Check its result before continuing.');
+      return;
     }
     if(!s.selected){
       if(key && (canReadLatest(s) || s.receiptTurn || (s.receipt && !isDemo))){
@@ -541,7 +549,13 @@ export async function mount({invoke, context, createIssue, openJira}) {
     $('draft').value='';
     voice.stop();room.reset();
   }
-  $('reset').onclick=()=>{clearRoom();refresh();};
+  $('reset').onclick=()=>{
+    if(state.posting)return;
+    const retained=state.overflow?$('draft').value:'';
+    clearRoom();
+    if(retained){$('draft').value=retained;$('draft').focus();}
+    refresh();
+  };
   $('trialAction').onclick=()=>{
     if($('trial').hidden)return;
     if(!key && state.example===2)return focusPicker();

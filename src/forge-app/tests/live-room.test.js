@@ -523,3 +523,59 @@ test('first visit can revise locally, open a real key and never post the example
     assert.match(byId('review').children.at(-1).textContent,/No comment will be posted/);
   }finally{pending.resolve(null);cleanup?.();}
 });
+
+test('a missed correction at capacity retires the proposal and preserves the typed wording',async()=>{
+  const {bindTurn}=await import('../src/live/app.js');
+  const calls=[];
+  let state;
+  const room=makeRoom(async name=>{
+    calls.push(name);
+    return {ok:true,review:{lines:[]},revision:'r1'};
+  },s=>state=s,()=>{});
+  for(let i=0;i<199;i++)room.accept('Yes.');
+  room.accept('Both platforms at 25%.');
+  await room.select(200);
+  const checked=state.checked;
+  assert.ok(checked);
+  const draft={form:{},value:'Wait, hold both platforms.'};
+  bindTurn(draft,room);
+  draft.form.onsubmit({preventDefault(){}});
+  await room.select(200);
+  await room.post(checked);
+  assert.deepEqual(calls,['reviewRelay']);
+  assert.equal(draft.value,'Wait, hold both platforms.');
+  assert.equal(state.checked,null);
+  assert.equal(state.turns.length,200);
+  room.reset();
+  room.accept(draft.value);
+  await room.select(1);
+  assert.ok(state.checked);
+});
+
+test('a full room cannot accept or reread an older handoff after losing a turn',async()=>{
+  for(const pending of [false,true]){
+    const calls=[],write=Promise.withResolvers();
+    let state;
+    const h={ok:true,version:'v1',plan:'Ship',commentId:'1',sourceId:'a',canAccept:true};
+    const room=makeRoom(async name=>{
+      calls.push(name);
+      return name==='readHandoff'?h:write.promise;
+    },s=>state=s,()=>{});
+    for(let i=0;i<200;i++)room.accept('Yes.');
+    await room.checkHandoff();
+    assert.ok(state.handoff);
+    const saved=state.handoff;
+    const waiting=pending?room.checkHandoff(saved):null;
+    room.accept('Wait, hold both platforms.');
+    if(pending){
+      assert.equal(state.posting,true);
+      write.resolve({...h,acceptedAt:123});
+      await waiting;
+      assert.match(state.notice,/earlier proposal/);
+    }
+    assert.equal(state.handoff,null);
+    await room.checkHandoff(saved);
+    await room.checkHandoff();
+    assert.deepEqual(calls,pending?['readHandoff','acceptHandoff']:['readHandoff']);
+  }
+});

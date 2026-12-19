@@ -463,6 +463,9 @@ test('questions and acknowledgments during acceptance keep the original receipt 
   await pending;
   assert.equal(state.query.topic,'owner');
   assert.equal(state.turns.length,3);
+  assert.equal(state.evidence.assignee,state.handoff.assignee);
+  const {answer}=await import('../src/live/dialogue.js');
+  assert.match(answer(state.evidence,state.query.topic,false,state.handoff,state.sourceId),/accepted.*comment/);
   assert.ok(state.handoff.acceptedAt);
   assert.equal(state.refreshing,false);
   assert.equal(state.posting,false);

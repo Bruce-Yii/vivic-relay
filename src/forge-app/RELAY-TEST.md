@@ -4,7 +4,7 @@
 
 If the recent list is empty or still loading, choose **Preview without a work item**. Select **Interrupt with a correction**. Under **What changed**, verify that Android at 5% replaces both platforms at 25%. Choose a readable work item. The latest turn is checked against its visible dependencies. No posting action should appear. Exit the example to begin your own meeting.
 
-The installation page is titled **Context Card for Jira**. Choose **Get app**. Production 2.40.0 includes **VIVIC Relay** and **Try read-only example**. No audio setup, external API key or test comment is required.
+The installation page is titled **Context Card for Jira**. Choose **Get app**. Production 2.41.0 includes **VIVIC Relay** and **Try read-only example**. No audio setup, external API key or test comment is required.
 
 1. In a Jira project open **VIVIC Relay** and choose a work item or enter its key and press **Open**. For a new project, see [Starting with an empty project](INSTALL.md#starting-with-an-empty-project). Alternatively open **VIVIC Relay meeting** under **More actions** on an issue. On narrow screens, look under **More** in the project navigation. Check the issue key before continuing. The first row of the list is a disabled prompt. Choosing another work item clears the current meeting.
 2. Select **Try read-only example**. The two example statements are scripted. Jira supplies the visible issue status, assignment and blockers. The first proposal covers Android and iOS at 25%.
@@ -18,6 +18,12 @@ If someone edits a proposal comment in Jira, review and post a new proposal. Res
 For a real proposal, enter your own text in a new meeting. Post only on an authorized test issue. A successful post is a Jira comment, not a deployment. If confirmation fails, inspect Jira comments before any retry. A two-minute reservation helps prevent duplicate submissions of the same version. If Jira identifies you as read-only before the reservation, an authorized teammate can review and post immediately. If the actual write fails, check Jira first and follow the retry message.
 
 A correction entered while an acceptance is pending stays in the transcript. An acceptance already sent may still be recorded for the earlier version. Check Jira before retrying and review the new statement separately. Once the paired meeting receives a Vivic Live revision, check the handoff again. The recipient cannot accept the previously reviewed version or a proposal whose submission started at or before the revision, even if the first lookup was still loading. Legacy proposals without a timestamp are also hidden in this session. A fresh proposal started later can be reviewed. Both times come from Forge, so this check depends on when the signal arrives. The author can still withdraw it. A new session reads the actual Jira state.
+
+## Long meetings and accepted handoffs
+
+A meeting can hold 200 turns. If another statement arrives, Relay locks the old proposal and handoff. Wait for any pending Jira request and check its result. Use **Clear session** on the same issue. Your unsent typed correction stays in the draft. Restate any missing speech before reviewing the plan.
+
+With a verified receipt open, choose **Who owns it?**. For an accepted proposal, check the comment number in the answer. Assignment alone does not prove acceptance.
 
 ## If Jira is slow
 

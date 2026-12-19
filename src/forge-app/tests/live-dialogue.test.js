@@ -338,3 +338,14 @@ test('an overlapping playback Stop stays visible but is never a Jira proposal',a
   await f.room.select(3,1);
   assert.deepEqual(f.calls,[['reviewRelay',{plan:lines[0]+' '+lines[2]}]]);
 });
+
+test('owner answer names only the accepted comment verified against this issue',()=>{
+  const issue={key:'APP-7',assignee:'Sam'};
+  const h={ok:true,version:'v1',commentId:'82',assignee:'Sam',acceptedAt:'2026-12-19T00:00:00Z',sourceId:'s1'};
+  assert.match(answer(issue,'owner',false,h,'s1'),/Sam accepted.*comment 82/);
+  assert.match(answer(issue,'owner',true,h,'s1'),/Sam 已接手.*82/);
+  for(const change of [{acceptedAt:null},{sourceId:'other'},{assignee:'Lee'},{ok:false},{commentId:null},{version:null}]){
+    assert.match(answer(issue,'owner',false,{...h,...change},'s1'),/unconfirmed/);
+  }
+  assert.match(answer({...issue,appAssignee:true},'owner',false,h,'s1'),/application account/);
+});

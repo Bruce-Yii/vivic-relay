@@ -34,11 +34,16 @@ export function intent(text, followUp) {
   return null;
 }
 
-export function answer(evidence,topic,zh){
+export function answer(evidence,topic,zh,handoff=null,sourceId=null){
   const {key,pending,assignee,status}=evidence;
   if(topic==='owner' && evidence.appAssignee)return zh?
     key+' 指派给了应用账号 '+assignee+'。请先指定接手人，再复核交接。':
     key+' is assigned to an application account, '+assignee+'. Assign a person and review the new version.';
+  if(topic==='owner' && assignee && assignee!=='Unassigned' && handoff?.ok && handoff.version &&
+     sourceId && handoff.sourceId===sourceId && handoff.assignee===assignee && handoff.commentId && handoff.acceptedAt){
+    return zh?key+' 的 '+assignee+' 已接手评论 '+handoff.commentId+' 中的方案。发布仍需另行批准。':
+      key+' is assigned to '+assignee+'. '+assignee+' accepted the proposal in comment '+handoff.commentId+'. Release approval is separate.';
+  }
   if(topic==='owner')return assignee==='Unassigned'?
     (zh?key+' 尚未指派负责人。':key+' is unassigned.'):
     (zh?key+' 指派给了 '+assignee+'，仍需本人确认接手。':key+' is assigned to '+assignee+'. Acceptance is unconfirmed.');

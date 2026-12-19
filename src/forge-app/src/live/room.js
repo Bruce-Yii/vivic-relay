@@ -6,7 +6,7 @@ import { intent } from './dialogue.js';
 // A receiver can consult Jira before deciding. Once a proposal has been
 // spoken, even a later question cannot turn the room back into a receiver.
 export function canReadLatest(state) {
-  return !state.example && !state.receipt &&
+  return !state.overflow && !state.example && !state.receipt &&
     state.turns.every(t=>!t.invalidates && ['question','ack','control'].includes(t.kind));
 }
 
@@ -39,7 +39,7 @@ export function makeRoom(invoke, render, interrupt, now=Date.now, hasIssue=()=>t
     stream = meetingStream();
     seq = 0;
     interrupt();
-    set({example:0, turns:[], selected:null, checked:null, checking:false, posting:false, receipt:null, receiptTurn:null, error:'', notice:'',
+    set({example:0, overflow:false, turns:[], selected:null, checked:null, checking:false, posting:false, receipt:null, receiptTurn:null, error:'', notice:'',
       evidence:null,sourceId:null, refreshing:false, observedAt:null, sourceError:'',query:null,followUntil:0,
       handoff:null,reading:false,accepting:false,withdrawing:false});
   }
@@ -102,8 +102,11 @@ export function makeRoom(invoke, render, interrupt, now=Date.now, hasIssue=()=>t
     if (state.turns.length >= 200) {
       interrupt();
       if(!state.accepting){guard.invalidate();set({reading:false});}
-      set({checked:null,selected:null,query:null,checking:false,refreshing:false,error:'This room has reached 200 turns. Clear the session before continuing.'});
-      return;
+      // The omitted statement could have changed the plan. Keep any pending
+      // write locked, but never authorize another action from this excerpt.
+      set({overflow:true,checked:null,selected:null,handoff:null,receiptTurn:null,query:null,
+        checking:false,refreshing:false,notice:'',error:''});
+      return false;
     }
     const t = stream.ingest({action:'input.transcript.done',data:{text:value,turn:'u'+(++seq)}}, playback);
     const topic=intent(value,now()<state.followUntil);
@@ -183,7 +186,7 @@ export function makeRoom(invoke, render, interrupt, now=Date.now, hasIssue=()=>t
   }
   function select(index,scopeIndex) {
     const turn=reviewChoices(state.turns).get(index);
-    if (state.posting || !turn?.invalidates || turn.scopeIndex!==scopeIndex || turn.text.length>400) return;
+    if (state.overflow || state.posting || !turn?.invalidates || turn.scopeIndex!==scopeIndex || turn.text.length>400) return;
     if(!hasIssue()){
       if(state.example)set({selected:turn,checked:null,checking:false,evidence:null});
       return;
@@ -258,7 +261,7 @@ export function makeRoom(invoke, render, interrupt, now=Date.now, hasIssue=()=>t
   }
   reset();
   function checkHandoff(expected=null,reviewPosted=false,keepQuery=false){
-    if(state.example || state.posting || state.reading || state.refreshing || state.checking || state.selected)return;
+    if(state.overflow || state.example || state.posting || state.reading || state.refreshing || state.checking || state.selected)return;
     const writing=expected!==null;
     if(!canReadLatest(state) && (writing || (!state.receiptTurn && !(reviewPosted && state.receipt))))return;
     const pinned=state.receipt;
