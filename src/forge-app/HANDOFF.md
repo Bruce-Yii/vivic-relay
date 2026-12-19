@@ -1,6 +1,6 @@
 # Developer handoff
 
-See the [team roadmap](../../ROADMAP.md) for release gates. Run npm run verify locally (405 tests plus documentation checks).
+See the [team roadmap](../../ROADMAP.md) for release gates. Run npm run verify locally (407 tests plus documentation checks).
 
 Context Card deductions per signal
 

@@ -1,5 +1,17 @@
 import { bargeIn, isBackchannel, normalize } from '../vivic/turn.js';
 
+export function shouldRevise(text,kind){
+  return kind==='correction'||(kind==='statement' &&
+    /%|\b(?:release|rollout|deploy|android|ios|cancel|pause|percent|ship|revert|rollback|launch)\b/i.test(text));
+}
+// A playback marker is only meaningful on the short response patterns
+// the audio worker can flag. Keep release changes and questions intact.
+export function isOverlapReply(text,kind){
+  if(!['ack','statement'].includes(kind))return false;
+  if(shouldRevise(text,kind)||/[?？]/u.test(text))return false;
+  return /^(?:[a-z]+[, ]+)?(?:yes|yeah)[.!]?$/iu.test(text.trim());
+}
+
 // Overlapping voices can yield a single "Yes, stop." Keep the entire
 // utterance anchored so "Yes, stop the rollout" stays a proposal.
 const isControl=text=>/^(?:(?:(?:yes|yeah|okay|ok)[,.!]?\s+)?(?:stop|pause|quiet|stop reading)|stop[,.!]?\s+(?:yes|yeah)|(?:(?:嗯+|好的?|对)[\s，。！,.!]*)?(?:停|停一下|别念了|暂停)(?:[\s，。！,.!]*(?:嗯+|好的?))?)[.!。！]*$/iu.test(text);
@@ -46,15 +58,17 @@ export function meetingStream() {
     const text = typeof data?.text === 'string' ? data.text.trim() : '';
     if (!match || !text) throw Error('A final transcript needs text and a turn ID such as u1.');
     const index = Number(match[1]);
+    const meta = classifyTurn(text,playback);
+    const overlap=data.playback==='stop' && isOverlapReply(text,meta.kind);
     if (byTurn.has(index)) {
-      if (byTurn.get(index) !== text) throw Error('Conflicting copies of the same turn. Check the transcript.');
+      if (byTurn.get(index).text !== text || byTurn.get(index).overlap !== overlap) throw Error('Conflicting copies of the same turn. Check the transcript.');
       return null;
     }
     if (byTurn.size >= 200) throw Error('Use a shorter excerpt of up to 200 turns.');
-    byTurn.set(index,text);
+    byTurn.set(index,{text,overlap});
     const late = index < highest;
     highest = Math.max(highest,index);
-    const meta = classifyTurn(text,playback);
+    if(overlap)return {index,text,kind:'control',interrupt:!!playback,late,invalidates:false};
     return {index,text,...meta,late, invalidates:!late && ['statement','correction'].includes(meta.kind)};
   }
   return {ingest};

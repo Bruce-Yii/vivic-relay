@@ -325,3 +325,16 @@ test('a late imported correction cannot split the active scope and limit',async(
   await f.room.select(3,1);
   assert.deepEqual(f.calls,[['reviewRelay',{plan:'Android at 5%. Stop if errors reach 1%.'}]]);
 });
+
+test('an overlapping playback Stop stays visible but is never a Jira proposal',async()=>{
+  const f=setup();
+  const lines=['Android at 5%.','Tom, yes.','Stop if errors reach 1%.'];
+  f.room.importEvents(lines.map((text,i)=>JSON.stringify({action:'input.transcript.done',data:{
+    text,turn:'u'+(i+1),...(i===1?{playback:'stop'}:{})
+  }})).join('\n'));
+  assert.equal(f.state.turns[1].text,lines[1]);
+  await f.room.select(2);
+  assert.equal(f.calls.length,0);
+  await f.room.select(3,1);
+  assert.deepEqual(f.calls,[['reviewRelay',{plan:lines[0]+' '+lines[2]}]]);
+});

@@ -18,10 +18,8 @@ export function likelyReply(text,topic){
   return false;
 }
 
-export function shouldRevise(text,kind){
-  return kind==='correction'||(kind==='statement' &&
-    /%|\b(?:release|rollout|deploy|android|ios|cancel|pause|percent|ship|revert|rollback|launch)\b/i.test(text));
-}
+import { shouldRevise, isOverlapReply } from '../src/forge-app/src/core/meeting.js';
+export { shouldRevise };
 // A late ordinary statement can refer to the very hold the operator
 // already resolved. Keep its transcript, without undoing that local choice.
 // The input clock is shared by the desk and ASR. Never infer an action.
@@ -55,8 +53,7 @@ export function manualRecovery(){
 export function overlapControl(text,kind,start,end,hits){
   if(!['ack','statement'].includes(kind)||end<=start||end-start>1750)return false;
   if(!hits.some(at=>at>start && at<=end))return false;
-  if(shouldRevise(text,kind)||/[?？]/u.test(text))return false;
-  return /^(?:[a-z]+[, ]+)?(?:yes|yeah)[.!]?$/iu.test(text.trim());
+  return isOverlapReply(text,kind);
 }
 
 // Recover the voiced segment feeding the keyword model (800 ms PCM).

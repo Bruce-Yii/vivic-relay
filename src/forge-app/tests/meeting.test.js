@@ -55,3 +55,13 @@ test('a late final cannot undo a newer correction while a Jira request is pendin
   await Promise.all([stale,fresh]);
   assert.deepEqual(seen,['new']);
 });
+
+test('playback metadata cannot silence release changes or override duplicate finals',()=>{
+  const log={s:'one',a:'input.transcript.done',turn:'u1',text:'Tom, yes.',playback:'stop'};
+  const parse=o=>readMeeting(JSON.stringify(o))[0];
+  assert.equal(parse(log).kind,'control');
+  assert.equal(parse({...log,playback:undefined}).kind,'statement');
+  for(const text of ['Release, yes.','Wait, Android only at 5%.','Stop the rollout.','Ship, yes.'])
+    assert.ok(parse({...log,text}).invalidates);
+  assert.throws(()=>readMeeting([log,{...log,playback:undefined}].map(o=>JSON.stringify(o)).join('\n')),/Conflicting/);
+});
