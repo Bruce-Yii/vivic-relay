@@ -41,6 +41,21 @@ The additional cohort missed indices 10 and 11 in the mixture. Index 10 triggere
 
 For an onset-matched stream, use `python scripts/check-stop-holdout.py --combined --aligned --trace`. The original command starts isolated Yes at 400 ms. This variant advances each control by the same 50–250 ms used in its mixture, verifies PCM equality up to the first added Stop sample and rejects clipping. It preserves the mixed input. Both runs reuse the same speakers. The matched replay also delivered 19/21 first events with a 440 ms median and 760 ms P95. The same two mixtures were missed. The 21 Yes controls produced zero false stops, and there were no duplicates or premature hits.
 
+### Does the capture frame change the result?
+
+Run both commands with the same local Speech Commands archive.
+
+```powershell
+python scripts/check-stop-holdout.py --extra --stream --phase-sweep
+python scripts/check-stop-holdout.py --reserved --stream --phase-sweep
+```
+
+These are keyword-only replays. Each pair and its matched Yes control start 0 through 9 ms later in a 10 ms frame. The two voices move together. The clock starts at the shifted Stop clip onset. The script returns failure for any miss, early hit, duplicate or false stop. These are repeated measurements of 21 pairs, not 210 independent speakers.
+
+At 800 ms, if the normal ending check fails, the worker can align to the first active sample inside the initial frame. Both the aligned and original windows must pass the competing-word veto. Compared with commit 176b62e, this recovered one missed event at a 4 ms offset and brought 15 first hits forward by 60–190 ms. No hit moved later. Both commands still fail. Extra pairs 10 and 11 and reserved pair 3 (zero-based) were missed at all offsets. No matched Yes control triggered. The separate 958-mixture competing-word test still produced two false stops. These timings exclude ASR fallback and speaker output.
+
+### Additional speaker checks
+
 For a second cohort, run `python scripts/check-stop-holdout.py --reserved --stream`. This skips both earlier cohorts and uses six additional pairs without repeating a speaker. Use `python scripts/check-stop-negatives.py` for the separate non-command regression. It checks 528 clips across seven labels and six local summary recordings. The 14 optional synthetic meeting phrases require Windows PowerShell and `scripts/synthesize-relay.ps1`. The synthetic phrases are also used in training. These clips measure isolated keyword false alarms, not acoustic echo cancellation. Separately run `python scripts/check-stop-negatives.py --ack-only` to force the secondary overlap detector on 75 standalone Yes clips at 640 ms, 1000 ms and the full padded duration. This bypasses the transcript gate and counts an alarm on any crop once per speaker.
 
 To train the additional early detector, install PyTorch and ONNX, prepare the speech archive and synthetic phrases, and run `python scripts/train-stop.py --causal`. The final weights go to `work/stop-causal-1400.onnx`. The distributed model is `scripts/stop-causal.onnx`. For the additional streaming classifier run `python scripts/train-stop.py --streaming` and compare `work/stop-streaming.onnx` with the shipped `scripts/stop-streaming.onnx`. Both partial-word paths require mixed-speech evidence. Overriding a low meeting-context score requires strong agreement between three models. Existing full-word recognition remains available.

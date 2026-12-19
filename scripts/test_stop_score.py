@@ -15,6 +15,40 @@ def replay(votes, samples):
 
 
 class PrefixTest(unittest.TestCase):
+    def test_subframe_ending_rechecks_the_same_onset_and_keeps_competitor_veto(self):
+        audio=np.r_[np.zeros(64),np.linspace(.1,.2,12736)].astype('float32')
+        original=audio.copy()
+        for veto in (False,True):
+            with patch.object(worker,'ending_overlap',return_value=True) as check,patch.object(
+                    worker,'reject_competitor',return_value=veto) as reject:
+                self.assertEqual(worker.subframe_ending(audio),not veto)
+                aligned=check.call_args.args[0]
+                np.testing.assert_array_equal(aligned[:-64],original[64:])
+                self.assertFalse(aligned[-64:].any())
+                self.assertIs(reject.call_args.args[0],aligned)
+                self.assertEqual(reject.call_args.args[1],800)
+                np.testing.assert_array_equal(audio,original)
+
+    def test_stream_rechecks_only_a_failed_ending_at_the_original_clock(self):
+        pcm=np.r_[np.zeros(64),np.full(15000,3000)].astype('<i2').tobytes()
+        for veto in (False,True):
+            with patch.object(worker,'score',return_value=0),patch.object(
+                    worker,'mixed_prefix',return_value=0),patch.object(
+                    worker,'early_overlap',return_value=False),patch.object(
+                    worker,'ending_overlap',side_effect=[False,True]) as end,patch.object(
+                    worker,'reject_competitor',side_effect=[False,veto]) as reject:
+                self.assertEqual(list(worker.detect(io.BytesIO(pcm))),[] if veto else [800])
+                self.assertEqual(end.call_count,2)
+                self.assertEqual(reject.call_count,2)
+
+    def test_subframe_ending_never_searches_later_syllables(self):
+        with patch.object(worker,'ending_overlap',return_value=True) as check:
+            for pos in (0,160,500):
+                audio=np.zeros(12800,dtype='float32')
+                audio[pos:]=.2
+                self.assertFalse(worker.subframe_ending(audio))
+            check.assert_not_called()
+
     def test_overlapping_stop_needs_every_vote_on_aligned_audio(self):
         buf=np.linspace(-.2,.2,12800,dtype='float32')
         for fn,limits,ends in [

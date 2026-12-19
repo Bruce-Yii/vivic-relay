@@ -81,6 +81,29 @@ for label in (['overlap','yes'] if extra else ['stop','yes','overlap','other']):
     if stream_cases is None:
         print(label,sum(hits),len(hits),'fallback',fallback,'overlap detector',repaired,flush=True)
 
+if '--phase-sweep' in sys.argv:
+    if (stream_cases is None or len(sys.argv)!=4 or
+            set(sys.argv[1:]) not in ({'--extra','--stream','--phase-sweep'},
+                                     {'--reserved','--stream','--phase-sweep'})):
+        raise SystemExit('Use --extra or --reserved with --stream --phase-sweep')
+    from overlap_metrics import match_control_leads
+    aligned=match_control_leads(stream_cases)
+    print('Keyword only. Repeat the same pairs at ten offsets inside a 10 ms frame.')
+    failed=False
+    for ms in range(10):
+        results=[]
+        for wave in aligned:
+            # Prepend silence without wrapping samples or moving one talker alone.
+            pcm=bytes(ms*32)+(wave*32767).astype('<i2').tobytes()
+            results.append([t-400-ms for t in detect(io.BytesIO(pcm))])
+        missed=[i for i,row in enumerate(results[:size]) if not row]
+        invalid=[i for i,row in enumerate(results[:size]) if len(row)>1 or any(t<=0 for t in row)]
+        false=[i for i,row in enumerate(results[size:]) if row]
+        failed |= bool(missed or invalid or false)
+        print(ms,'ms missed',missed,'early or repeated',invalid,'Yes false stops',false,
+              'first hits ms',[row[0] if row else None for row in results[:size]],flush=True)
+    raise SystemExit(int(failed))
+
 if '--audit-pairs' in sys.argv:
     if stream_cases is None or '--desk-stream' in sys.argv:
         raise SystemExit('Use --extra or --reserved with --stream --audit-pairs')

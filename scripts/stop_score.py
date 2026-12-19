@@ -189,6 +189,19 @@ def ending_overlap(buf):
     return probability(words,features(prior[None]))>.90
 
 
+def subframe_ending(buf):
+    """Retry the ending at the first active sample in the onset frame only."""
+    active=np.flatnonzero(abs(buf[:160])>.01)
+    if not active.size or not active[0]:
+        return False
+    # Fill only the unheard fraction of the last frame with silence. Never
+    # wrap the lead-in around, borrow the next frame or shift the event time.
+    offset=active[0]
+    aligned=np.zeros_like(buf)
+    aligned[:-offset]=buf[offset:]
+    return ending_overlap(aligned) and not reject_competitor(aligned,800,aligned)
+
+
 def early_overlap(buf):
     """Allow an early stop only for a stable mixture with a clear word identity."""
     window=np.zeros(12800,dtype='float32')
@@ -334,7 +347,7 @@ def detect(stream, on_uncertain=None):
             if age==480 and not confirmed:
                 confirmed=finished_stop(buf)
             if age==800 and not confirmed:
-                confirmed=ending_overlap(buf)
+                confirmed=ending_overlap(buf) or subframe_ending(buf)
             previous=current
         if on_uncertain and age==560 and not confirmed:
             if (uncertain_overlap(buf) and not weak_lead(buf)) or interrupted_ack(buf):
