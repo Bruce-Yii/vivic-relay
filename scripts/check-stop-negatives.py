@@ -94,7 +94,9 @@ def check_pairs(late):
     count=0
     with zipfile.ZipFile(root/'work/mini_speech_commands.zip') as archive, \
             patch.object(stop_score,'score',lambda _:0), \
-            patch.object(stop_score,'mixed_prefix',isolated):
+            patch.object(stop_score,'mixed_prefix',isolated), \
+            patch.object(stop_score,'early_overlap',lambda _:False),patch.object(stop_score,'ending_overlap',lambda _:False), \
+            patch.object(stop_score,'finished_stop',lambda _:False):
         partners=list(words(archive,'yes'))
         for j,label in enumerate(('left','no','up','right','down','go')):
             for i,x in enumerate(words(archive,label)):

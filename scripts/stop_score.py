@@ -149,6 +149,31 @@ def reject_competitor(buf,age,complete):
     # the majority prediction on fresh audio too.
     return age<=800 or competing_word(features(buf[None]),.50)==rival
 
+def ending_overlap(buf):
+    """Use the completed onset window when the second voice emerges late."""
+    x=features(buf[None])
+    if (probability(words,x)<=.90 or probability(paired,x)<=.90
+            or probability(mixed,x)<=.80):
+        return False
+    prior=buf.copy()
+    prior[720*16:]=0
+    return probability(words,features(prior[None]))>.90
+
+
+def early_overlap(buf):
+    """Allow an early stop only for a stable mixture with a clear word identity."""
+    window=np.zeros(12800,dtype='float32')
+    window[:6400]=buf[-6400:]
+    for end in (6400,5120):
+        window[end:]=0
+        x=features(window[None])
+        if end==6400 and probability(words,x)<=.90:
+            return False
+        if not all(probability(net,x)>.90 for net in (paired,residual,affirmative)):
+            return False
+    return True
+
+
 def finished_stop(buf):
     """Check a completed short word once at 480 ms, after quiet audio."""
     # Four quiet 20 ms frames rule out a transient dip in ongoing speech.
@@ -223,7 +248,7 @@ def detect(stream, on_uncertain=None):
         age=clock-onset if onset is not None else 0
         if age==800:
             complete=buf.copy()
-        confirmed=False
+        confirmed=age==400 and early_overlap(buf)
         if age in (480,560,640,720,800):
             current=mixed_prefix(buf,age)
             confirmed=(bool(previous & current & 7)
@@ -231,6 +256,8 @@ def detect(stream, on_uncertain=None):
                        or (age==800 and bool(current & LATE_CONSENSUS)))
             if age==480 and not confirmed:
                 confirmed=finished_stop(buf)
+            if age==800 and not confirmed:
+                confirmed=ending_overlap(buf)
             previous=current
         if on_uncertain and age==560 and not confirmed and uncertain_overlap(buf):
             on_uncertain(onset,clock)

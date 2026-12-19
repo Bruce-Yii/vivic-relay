@@ -86,7 +86,9 @@ def check_competing_stream(*, late_only=False):
     def replay(pcm):
         if not late_only:
             return list(stop_score.detect(io.BytesIO(pcm)))
-        with patch.object(stop_score,'score',lambda _:0),patch.object(stop_score,'mixed_prefix',isolated):
+        with patch.object(stop_score,'score',lambda _:0),patch.object(stop_score,'mixed_prefix',isolated), \
+                patch.object(stop_score,'early_overlap',lambda _:False),patch.object(stop_score,'ending_overlap',lambda _:False), \
+                patch.object(stop_score,'finished_stop',lambda _:False):
             return list(stop_score.detect(io.BytesIO(pcm)))
 
     verify_archive()
@@ -161,7 +163,9 @@ def fit_peak(mixture,control):
 
 
 def cases(*, negatives=False, equal_rms=False, audit=False, remaining_yes=False, retakes=False,
-          legacy_clipping=False):
+          legacy_clipping=False, lead_adjustment_ms=0):
+    if lead_adjustment_ms not in (-25,0,25):
+        raise ValueError("Expected a lead adjustment of -25, 0 or 25 ms")
     verify_archive()
     seen, fingerprints = set(), set()
     with zipfile.ZipFile(WORK/'mini_speech_commands.zip') as mini:
@@ -225,7 +229,7 @@ def cases(*, negatives=False, equal_rms=False, audit=False, remaining_yes=False,
         if equal_rms:
             x, y = equal_rms_pair(x, y)
         a = np.zeros(48000)
-        t = 6400 - (i%5+1)*800
+        t = 6400 - (i%5+1)*800 - 16*lead_adjustment_ms
         a[t:t+len(y)] = y
         control=a.copy()
         a[6400:6400+len(x)] += x
@@ -336,7 +340,9 @@ def check_resume_guard():
               ('Competing-word controls',external),
               ('Remaining external',cases(remaining_yes=True))]
     failed=False
-    with patch.object(stop_score,'score',lambda _:0), patch.object(stop_score,'mixed_prefix',lambda *_:0):
+    with patch.object(stop_score,'score',lambda _:0), patch.object(stop_score,'mixed_prefix',lambda *_:0), \
+            patch.object(stop_score,'early_overlap',lambda _:False),patch.object(stop_score,'ending_overlap',lambda _:False), \
+            patch.object(stop_score,'finished_stop',lambda _:False):
         for label,clips in groups:
             flagged=[]
             for i,x in enumerate(clips):
@@ -355,7 +361,49 @@ def check_resume_guard():
     return failed
 
 
+def compare_confirmation(offsets=False):
+    """Paired keyword ablation. Unchanged misses still fail the recall gate."""
+    from unittest.mock import patch
+    import stop_score
+    failed=False
+    counts={'lead-25':24,'lead+25':24} if offsets else {'extra':15,'reserved':6,'peak':24,'rms':24}
+    for name,pairs in counts.items():
+        if name in ('extra','reserved'):
+            path=Path(__file__).with_name('check-stop-holdout.py')
+            with patch.object(sys,'argv',[str(path),'--stream','--'+name]):
+                clips=runpy.run_path(str(path))['stream_cases']
+        else:
+            delta={'lead-25':-25,'lead+25':25}.get(name,0)
+            clips=cases(equal_rms=name=='rms',lead_adjustment_ms=delta)
+        if len(clips)!=2*pairs:
+            raise ValueError('Unexpected confirmation cohort')
+        changes=[]
+        misses=[]
+        regressions=[]
+        for i,a in enumerate(clips):
+            pcm=(np.clip(a,-1,1)*32767).astype('<i2').tobytes()
+            with patch.object(stop_score,'early_overlap',return_value=False), \
+                    patch.object(stop_score,'ending_overlap',return_value=False):
+                before=list(stop_score.detect(io.BytesIO(pcm)))
+            after=list(stop_score.detect(io.BytesIO(pcm)))
+            if i<pairs and not after:
+                misses.append(i)
+            if (len(after)>1 or (after and (i>=pairs or after[0]<400))
+                    or (before and i<pairs and (not after or after[0]>before[0]))):
+                regressions.append(i)
+            if before!=after:
+                changes.append((i,[t-400 for t in before],[t-400 for t in after]))
+        print(name,'pairs',pairs,'changes (index, before ms, after ms)',changes,
+              'misses',misses,'regressions or invalid events',regressions,flush=True)
+        failed |= bool(misses or regressions)
+    return failed
+
+
 if __name__ == '__main__':
+    if sys.argv[1:]==['--timing-offsets']:
+        raise SystemExit(int(compare_confirmation(offsets=True)))
+    if sys.argv[1:]==['--compare-confirmation']:
+        raise SystemExit(int(compare_confirmation()))
     if sys.argv[1:] in (['--competing-stream'],['--competing-late']):
         raise SystemExit(int(check_competing_stream(late_only='--competing-late' in sys.argv)))
     if sys.argv[1:]==['--retakes']:

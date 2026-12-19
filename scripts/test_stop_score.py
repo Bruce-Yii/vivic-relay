@@ -15,6 +15,47 @@ def replay(votes, samples):
 
 
 class PrefixTest(unittest.TestCase):
+    def test_overlapping_stop_needs_every_vote_on_aligned_audio(self):
+        buf=np.linspace(-.2,.2,12800,dtype='float32')
+        for fn,limits,ends in [
+                (worker.early_overlap,[.90]*7,(400,320)),
+                (worker.ending_overlap,[.90,.90,.80,.90],(800,720))]:
+            for i,limit in enumerate(limits):
+                scores=[1.]*len(limits)
+                scores[i]=limit
+                with self.subTest(fn=fn.__name__,i=i),patch.object(worker,'probability',side_effect=scores):
+                    self.assertFalse(fn(buf))
+            crops=[]
+            with patch.object(worker,'probability',return_value=.99),patch.object(
+                    worker,'features',side_effect=lambda x:crops.append(x[0].copy())):
+                self.assertTrue(fn(buf))
+            self.assertEqual(len(crops),2)
+            for crop,end in zip(crops,ends):
+                np.testing.assert_array_equal(crop[:end*16],buf[-ends[0]*16:][:end*16])
+                self.assertFalse(crop[end*16:].any())
+
+    def test_early_and_completed_turn_checks_fire_once_and_obey_veto(self):
+        audio=io.BytesIO(np.full(16000,2400,dtype='<i2').tobytes())
+        for early,expected in [(True,400),(False,800)]:
+            for veto in (False,True):
+                audio.seek(0)
+                with patch.object(worker,'early_overlap',return_value=early),patch.object(
+                        worker,'ending_overlap',return_value=not early),patch.object(
+                        worker,'mixed_prefix',return_value=0),patch.object(worker,'score',return_value=0),patch.object(
+                        worker,'reject_competitor',return_value=veto):
+                    self.assertEqual(list(worker.detect(audio)),[] if veto else [expected])
+
+    def test_resume_guard_uses_two_crops_from_the_same_onset(self):
+        buf=np.linspace(-.2,.2,12800,dtype='float32')
+        crops=[]
+        with patch.object(worker,'probability',return_value=.99),patch.object(
+                worker,'features',side_effect=lambda x:crops.append(x[0].copy())):
+            self.assertTrue(worker.uncertain_overlap(buf))
+        self.assertEqual(len(crops),2)
+        for crop,end in zip(crops,(480,560)):
+            np.testing.assert_array_equal(crop[:end*16],buf[-560*16:][:end*16])
+            self.assertFalse(crop[end*16:].any())
+
     def test_short_word_needs_quiet_and_all_five_votes(self):
         samples=np.zeros(12800,dtype='float32')
         samples[-7700:-4000]=.2
