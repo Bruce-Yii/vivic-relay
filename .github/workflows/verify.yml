@@ -41,3 +41,8 @@ jobs:
               for p in paths:
                   assert kit.read(p.name) == p.read_bytes(), p
           PY
+      - name: Exercise the extracted review kit offline
+        run: |
+          python3 -m pip install playwright==1.60.0
+          python3 -m playwright install --with-deps --only-shell chromium
+          python3 scripts/test_review_zip.py

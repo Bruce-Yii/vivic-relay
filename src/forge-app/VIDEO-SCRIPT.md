@@ -1,4 +1,4 @@
-> Historical Context Card regression fixture. See [Relay](../../README.md) for current setup.
+> Historical Context Card regression fixture. The issue keys below belong to historical test data. Use the [Relay walkthrough](../../docs/RELAY-DEMO.md) to record the current product.
 
 # Demo video script — Context Card for Jira
 

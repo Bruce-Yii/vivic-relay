@@ -13,6 +13,8 @@ Relay retires the old preview, shows the current Jira assignee and visible block
 * **Already installed?** Open **VIVIC Relay** in the project or **More actions → VIVIC Relay meeting** on a work item. If the file picker is unavailable, copy the [five sample lines](https://raw.githubusercontent.com/Bruce-Yii/vivic-relay/main/demo/release-decision.jsonl) into **Import a VIVIC meeting → Or paste JSONL**, then choose **Import pasted turns**. [Check the correction and read back a handoff on your own](src/forge-app/RELAY-TEST.md#one-person-verification).
 * **No Jira access?** [Download the offline review ZIP](https://github.com/Bruce-Yii/vivic-relay/raw/refs/heads/main/demo/Relay-review.zip), extract it and open **START-HERE.html**. It includes a sample meeting and a simulated handoff.
 
+[Follow the two-minute Jira walkthrough](docs/RELAY-DEMO.md) · [Check a proposal on your own](src/forge-app/RELAY-TEST.md#one-person-verification)
+
 ## Try the meeting without Jira
 
 [Watch the 62-second simulation (first cut)](https://github.com/Bruce-Yii/vivic-relay/raw/refs/heads/main/demo/Relay-demo-v1.mp4) · [English subtitles](demo/Relay-en.srt)

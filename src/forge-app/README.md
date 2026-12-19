@@ -58,9 +58,9 @@ src/forge-app/
 ├── tests/                    # 410 tests: core, service, manifest, frontend, demo data
 ├── scripts/verify.mjs        # one command, no Atlassian login needed
 ├── INSTALL.md                # judge-facing install + test guide
-├── SUBMISSION.md             # Devpost copy
-├── VIDEO-SCRIPT.md           # shot list and voice-over
-├── VIDEO-KIT.md              # everything the video editor needs, in one place
+├── SUBMISSION.md             # review notes
+├── VIDEO-SCRIPT.md           # historical Context Card script
+├── VIDEO-KIT.md              # historical Context Card assets
 ├── DEMO-DATA.md              # exact Jira field values for the three demo issues
 └── HANDOFF.md                # what only a human with an Atlassian account can do
 ```
