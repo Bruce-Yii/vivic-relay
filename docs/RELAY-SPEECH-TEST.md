@@ -76,6 +76,7 @@ Use Node 24 with the same two archives. These commands only exercise the browser
 python scripts/check-new-speakers.py --gain-sweep --trace
 python scripts/check-new-speakers.py --gain-sweep --equal-rms
 python scripts/check-new-speakers.py --backgrounds --trace
+python scripts/check-new-speakers.py --backgrounds --with-speech --trace
 ```
 
 The gain sweep replays each of the same 24 mixtures at 1, 1/2, 1/4 and 1/8 amplitude. Each run starts with a fresh desk. The first hold is timed at the end of the triggering 20 ms frame. The Yes recording starts 50–250 ms before Stop. A frame ending at or before the 400 ms Stop boundary contains only the partner (`beforeStop`). `by500` counts holds strictly after that boundary and within 500 ms of it. `late` counts slower holds and `missing` means no hold during the three-second clip. Neither early nor later holds prove recognition of a word. The full replay below uses wall time and reports cancellation separately.
@@ -97,9 +98,28 @@ The new path needs five consecutive foreground frames, periodicity on at least t
 | Equal RMS, quarter, previous | 0 | 3 | 0 | 21 |
 | Equal RMS, quarter, revised | 4 | 5 | 1 | 14 |
 
-Background holds still affect 185/408 original clips and 80/408 at the 700 RMS target. The affected clips and first hold times matched the previous build on both passes. This is a remaining failure in noise. The test does not measure a false semantic Stop or permanent cancellation. The late second pair at original amplitude is also unresolved.
+Before the background filter, holds affected 185/408 original clips and 80/408 at the 700 RMS target. The affected clips and first hold times matched the previous build on both passes. The test does not measure a false semantic Stop or permanent cancellation. The late second pair at original amplitude is also unresolved.
 
-The final real-time replay at original amplitude passed 21/24 cancellations and 23/24 acknowledgment recoveries. Its strict verdict was **fail**. Of 24 mixtures, 14 paused before Stop, nine within the following 500 ms, and one at 704 ms. Mixtures 1, 2 and 5 remained held without cancellation or restart. Control 5 stayed held. Successful cancellations had a median of 427.4 ms and P95 of 599.9 ms. This is a virtual sink with a simulated Jira response.
+The real-time replay before background filtering at original amplitude passed 21/24 cancellations and 23/24 acknowledgment recoveries. Its strict verdict was **fail**. Of 24 mixtures, 14 paused before Stop, nine within the following 500 ms, and one at 704 ms. Mixtures 1, 2 and 5 remained held without cancellation or restart. Control 5 stayed held. Successful cancellations had a median of 427.4 ms and P95 of 599.9 ms. This is a virtual sink with a simulated Jira response.
+
+#### Background filter and mixed speech
+
+A steady, broadband sound can pass the same two-frame test as a consonant. The desk now compares changes in consecutive samples over up to five frames and checks for periodic speech and an increase above recent background energy. Only the local hold decision changes. The original samples still reach recognition.
+
+In the `--with-speech` variant each one-second noise recording plays twice to leave room for the full word. The test subtracts the exact Yes control from the equal-peak mixture and inserts the remaining Stop at its original 400 ms onset. It cycles 24 recordings 17 times each in archive order. Noise targets 700 RMS. If necessary the whole mix is attenuated to prevent clipping. A first hold after the background repeats at one second can also reflect the loop boundary. These are 408 constructed mixtures with reused speakers, not 408 live participants. All clips are development data.
+
+| Temporary holds on identical input | Before filter (678f657) | With filter |
+| --- | ---: | ---: |
+| Noise only, original level | 185 | 80 |
+| Noise only, target 700 RMS | 80 | 64 |
+| Mixed, before Stop or at its boundary | 29 | 24 |
+| Mixed, next 500 ms | 354 | 358 |
+| Mixed, later | 22 | 23 |
+| Mixed, no hold | 3 | 3 |
+
+Each row for noise alone covers 408 clips. The final four rows partition the mixed run. Clip 125 (one-based) slowed from 500 to 520 ms. The same three mixtures never paused. With no added noise all 192 first-hold results across the two gain sweeps matched the previous build. The remaining false holds and delayed responses prevent a claim of reliable operation in a noisy room.
+
+The same 48 real-time trials after filtering again failed the strict gate with the same failed cases. First holds split 14 before Stop, nine within 500 ms and one at 695 ms. Among 21 cancellations the median was 433.7 ms and P95 was 615.5 ms. Among 23 actual resumptions the median was 1056 ms and P95 was 1976 ms. These results do not show faster confirmation.
 
 ### Recording and stream checks
 

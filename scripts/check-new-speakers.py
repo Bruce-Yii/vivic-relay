@@ -138,6 +138,19 @@ def check_competing_stream(*, late_only=False):
     return bool(alarms)
 
 
+def noisy_stop(noise, mixture, control):
+    """Keep all of the Stop recording, including samples after the first second."""
+    if len(noise)!=16000 or len(mixture)!=48000 or len(control)!=48000:
+        raise ValueError('Invalid noisy Stop fixture length')
+    voice = (mixture - control)[:32000]
+    floor = noise.astype(float)
+    rms = np.sqrt(np.mean(floor**2))
+    if rms == 0:
+        raise ValueError('Silent background')
+    mix = np.tile(floor, 2) * (700 / rms) + voice * 32767
+    return mix * min(1, 32767 / np.max(abs(mix)))
+
+
 def fit_peak(mixture,control):
     """Preserve the level ratio and apply the same gain to the Yes control."""
     peak=np.max(abs(mixture))
@@ -358,8 +371,8 @@ if __name__ == '__main__':
     flags = set(sys.argv[1:])
     if '--backgrounds' in flags:
         import subprocess
-        if flags - {'--backgrounds', '--trace'}:
-            raise SystemExit('Use --backgrounds with optional --trace')
+        if flags - {'--backgrounds', '--trace', '--with-speech'}:
+            raise SystemExit('Use --backgrounds with optional --trace or --with-speech')
         verify_archive()
         clips = []
         with tarfile.open(ARCHIVE, 'r|gz') as source:
@@ -372,6 +385,14 @@ if __name__ == '__main__':
         args = ['node', 'scripts/check-desk-overlap.mjs', str(len(clips)), '--backgrounds']
         if '--trace' in flags:
             args.append('--trace')
+        if '--with-speech' in flags:
+            # One isolated Stop per pair, recovered by removing the exact
+            # shared-gain Yes control. Preserve its 400 ms onset.
+            audio = cases()
+            for i, noise in enumerate(clips):
+                j = i % PAIRS
+                clips[i] = noisy_stop(noise, audio[j], audio[j+PAIRS])
+            args.append('--with-speech')
         subprocess.run(args, cwd=WORK.parent, input=np.concatenate(clips).astype('<i2').tobytes(), check=True)
         raise SystemExit(0)
     if '--gain-sweep' in flags:

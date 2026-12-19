@@ -12,7 +12,8 @@ const pcm=readFileSync(0);
 const rate=32; // bytes / ms
 const backgrounds=process.argv.includes('--backgrounds');
 assert.ok(Number.isInteger(pairs) && pairs>0 && (backgrounds?pairs===408:pairs<=30));
-assert.equal(pcm.length,backgrounds?pairs*1000*rate:2*pairs*3000*rate);
+const withSpeech=backgrounds && process.argv.includes('--with-speech');
+assert.equal(pcm.length,pairs*rate*(withSpeech?2000:backgrounds?1000:6000));
 
 async function firstPause(clip,gain){
   const f=setup();
@@ -28,6 +29,22 @@ async function firstPause(clip,gain){
     if(f.actions.includes('stop'))return (pos+640)/rate;
   }
   return null;
+}
+
+async function noisySpeech(){
+  const counts={clips:pairs,early:0,by500:0,late:0,missing:0};
+  const rows=[];
+  for(let i=0;i<pairs;i++){
+    const clip=pcm.subarray(i*2000*rate,(i+1)*2000*rate);
+    const pause=await firstPause(clip,1);
+    rows.push({i,pause});
+    if(pause===null)counts.missing++;
+    else if(pause<=400)counts.early++;
+    else if(pause<=900)counts.by500++;
+    else counts.late++;
+  }
+  if(process.argv.includes('--trace'))console.log(JSON.stringify(rows));
+  console.log(JSON.stringify(counts));
 }
 
 async function backgroundSweep(){
@@ -75,7 +92,8 @@ async function gainSweep(){
   }
 }
 
-if(backgrounds)await backgroundSweep();
+if(withSpeech)await noisySpeech();
+else if(backgrounds)await backgroundSweep();
 else if(process.argv.includes('--gain-sweep'))await gainSweep();
 else await stream();
 

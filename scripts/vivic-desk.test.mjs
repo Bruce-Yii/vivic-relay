@@ -594,3 +594,19 @@ test('virtual timing separates pre-Stop holds and continuous acknowledgments',()
   assert.deepEqual(deskTimings(rows),{beforeStop:2,by500:2,late:1,missing:2,
     ackResumed:1,ackContinuous:1,ackFailed:1});
 });
+
+test('stationary hiss does not hold playback or hide the next voiced turn',async()=>{
+  const f=setup();
+  f.ui('consent').checked=true;
+  await f.ui('start').onclick();
+  f.receive({clip:'app'});
+  await flush();
+  let seed=173;
+  const hiss=()=>((seed=Math.imul(seed,1664525)+1013904223)>>>0)/2147483648-1;
+  for(let n=0;n<10;n++)f.frame(new Int16Array(320));
+  for(let n=0;n<50;n++)f.frame(Int16Array.from({length:320},()=>5200*hiss()));
+  assert.deepEqual(f.actions,['start']);
+  for(let n=0;n<5;n++)f.frame(Int16Array.from({length:320},(_,i)=>5200*hiss()+9000*Math.sin(i*.23)));
+  assert.deepEqual(f.actions,['start','stop']);
+  assert.equal(f.packets.filter(p=>typeof p!=='string').length,65);
+});

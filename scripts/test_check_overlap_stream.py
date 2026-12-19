@@ -10,6 +10,35 @@ def action(case, offset_ms, case_ms=3000, onset_ms=400, kind='keyword'):
             case * case_ms + onset_ms + offset_ms]
 
 
+class NoisyStopTest(unittest.TestCase):
+    def test_remove_partner_and_keep_tail_at_original_time(self):
+        import runpy
+        import numpy as np
+        render = runpy.run_path(str(SOURCE.with_name('check-new-speakers.py')))['noisy_stop']
+        noise = np.full(16000, -42, dtype=np.int16)
+        yes = np.zeros(48000)
+        yes[3500:9100] = .3
+        mix = yes.copy()
+        mix[[6400, 22399]] += .25
+        expected = np.full(32000, -700.0)
+        expected[[6400, 22399]] += .25 * 32767
+        np.testing.assert_allclose(render(noise, mix, yes), expected)
+        with self.assertRaises(ValueError):
+            render(noise * 0, mix, yes)
+        with self.assertRaises(ValueError):
+            render(noise, mix[:16000], yes)
+
+    def test_apply_identical_clipping_protection_to_noise_and_speech(self):
+        import runpy
+        import numpy as np
+        render = runpy.run_path(str(SOURCE.with_name('check-new-speakers.py')))['noisy_stop']
+        mix = np.zeros(48000)
+        mix[6400] = 1
+        actual = render(np.ones(16000), mix, np.zeros_like(mix))
+        self.assertAlmostEqual(actual[6400], 32767)
+        self.assertAlmostEqual(actual[0], 700 * 32767 / (32767 + 700))
+
+
 class NearestRankTest(unittest.TestCase):
     def test_summary_reports_failure_even_with_fast_hits(self):
         from overlap_metrics import replay_summary

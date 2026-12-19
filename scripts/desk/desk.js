@@ -69,11 +69,18 @@ function pauseReply(){
   src.stop();
   report('paused');
 }
+function resetForeground(item){
+  item.levels=[];
+  item.noiseEdges=[];
+  item.noisePower=[];
+  item.echoFrame=-Infinity;
+  item.steady=item.fricatives=0;
+}
 function playReply(manual=false){
   const item=reply;
   if(!item || !item.buffer || item.source || near || paused || closed)return;
   if(ctx.currentTime-item.received>9){cancelReply(true);return;}
-  item.levels=[];
+  resetForeground(item);
   const src=item.source=ctx.createBufferSource();
   src.buffer=item.buffer;
   src.connect(ctx.destination);
@@ -299,6 +306,44 @@ function softVoice(item,pcm,power,texture,foreground){
   }
   return pitched>=2 && rising && high>=900**2 && high>=low*2 && rough>=smooth*1.4;
 }
+// A steady broadband floor can exceed both the peak and consonant
+// thresholds. Compare first differences across the frame and over time.
+// This affects speculative holds only. The recognizer receives every frame.
+function steadyNoise(item,pcm,power,edge){
+  if(!item?.source || near)return false;
+  // Speech over hiss can raise the total energy without changing
+  // the high-frequency floor. Keep the onset eligible in that case.
+  const powers=item.noisePower;
+  powers.push(power);
+  if(powers.length>15)powers.shift();
+  const history=item.noiseEdges;
+  if(power<=pcm.length*380**2){
+    history.length=0;
+    return false;
+  }
+  history.push(edge);
+  if(history.length>5)history.shift();
+  // With only two frames, even a modest envelope change can be an onset.
+  const spread=history.length===2?1.8:3;
+  if(history.length<2 || Math.max(...history)>spread*Math.min(...history) ||
+     edge<power*.08 || edge>power*3 || frames-item.echoFrame<=2)return false;
+  if(powers.length===15){
+    let base=0,active=0;
+    for(let i=0;i<10;i++){
+      base+=powers[i];
+      if(powers[i]>pcm.length*380**2)active++;
+    }
+    if(active>=9 && power>base/10*1.8)return false;
+  }
+  let first=0,lag=0;
+  for(let i=1;i<pcm.length;i++){
+    const d=pcm[i]-pcm[i-1];
+    if(i<160)first+=d*d;
+    if(i>1)lag+=d*(pcm[i-1]-pcm[i-2]);
+  }
+  if(first<edge*.28 || first>edge*.72 || lag < -edge*.65 || lag > edge*.10)return false;
+  return !voicedFrame(pcm);
+}
 function detect(data){
   const pcm=new Int16Array(data);
   let power=0;
@@ -327,11 +372,13 @@ function detect(data){
       }
     }
   }
+  if(echo)reply.echoFrame=frames;
+  const stationary=steadyNoise(reply,pcm,power,edge);
   if(loud && !echo){hot++;quiet=0;}
   else{quiet++;hot=Math.max(0,hot-2);}
   // Require foreground peaks for speculative pauses. Soft speech still reaches ASR.
-  if(reply)reply.fricatives=fricative && !echo?(reply.fricatives||0)+1:0;
-  const peak=!echo && (power/pcm.length>2200**2 || fricative);
+  if(reply)reply.fricatives=fricative && !echo && !stationary?(reply.fricatives||0)+1:0;
+  const peak=!echo && !stationary && (power/pcm.length>2200**2 || fricative);
   // Learn only from consecutive low-level frames before a speaker takes
   // the floor. Never adapt the baseline to their speech or to playback.
   if(!loud||echo)ambient=[];
@@ -358,7 +405,8 @@ function detect(data){
   if(!near && strong<2 && softVoice(reply,pcm,power/pcm.length,edge/power,loud && !echo)){
     strong=2;
   }else if(peak)strong++;
-  if(quiet>=4)strong=0;
+  if(reply)reply.steady=stationary?(reply.steady||0)+1:0;
+  if(quiet>=4 || reply?.steady>=4)strong=0;
   // The recognizer and desk count the same 20 ms input frames. Remember
   // new foreground speech even if the source is already temporarily held.
   if(loud && !echo && hot>=2 && strong>=2){
@@ -553,7 +601,7 @@ $('mute').onclick=()=>{
   if(!muted)lastUnmute=frames*20;
   if(muted){
     hot=strong=quiet=0;
-    if(reply){reply.frames.length=0;reply.fricatives=0;}
+    if(reply){reply.frames.length=0;resetForeground(reply);}
   }else if(reply && !reply.source){
     reply.unmutedAt=frames*20;
     reply.heldAt=frames*20;
