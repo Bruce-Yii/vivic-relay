@@ -90,6 +90,24 @@ Train the two equal-level speech models separately with `python scripts/train-st
 * A delayed Stop can emerge after a competing voice. At 800 ms the recognizer checks three crops from the same onset. The paired score must exceed 0.70 at 480 ms, the guard score must exceed 0.70 at 800 ms and both residual scores must exceed 0.95. The mixed-word score must rise from at most 0.50 at 480 ms to above 0.50 at both 720 and 800 ms. This vote cannot combine with ordinary adjacent votes. Run `python scripts/check-stop-negatives.py --late-pairs` for the rotated controls.
 * The other mixture paths check audio prefixes from 480 to 800 ms at 80 ms intervals. The same evidence must hold for two consecutive prefixes. A change in the voting models cannot confirm a Stop. The original path requires both paired models above 0.90. A second path requires a residual network above 0.98 with at least one paired model above 0.50. A third requires the residual score above 0.80, the paired and affirmative scores above 0.90 and the competing-word model above 0.50. A confident ordinary Stop bypasses the mixture check. When the fallback relies on a partial word, it suppresses the vote if both the paired and competing-word models score the mixture very low.
 
+### Confirming a mixture at 560 ms
+
+A new check requires the word, paired, residual and affirmative models to each assign Stop a probability above 0.90 at both 480 and 560 ms from the same onset. At 560 ms the mixed and streaming models must also each exceed 0.50. The competing-word veto still applies. Repeated votes on the same features reuse the model output for that prefix only.
+
+Run `python scripts/check-new-speakers.py --cross-pairs` to switch off just this confirmation and compare both paths on identical audio. This diagnostic reuses the 24 external Stop speakers and 24 Yes speakers. Each Yes keeps its lead and is paired with every other Stop, excluding its original partner. Across 552 mixtures both paths detected 434. One first event moved from 420 to 360 ms after Stop onset. None moved later, repeated or fired before hearing Stop. The command exits with a failure because 118 mixtures still had no keyword event. These are keyword-only results on repeated voices.
+
+The six-pair reserved set was inspected during development. Treat it as regression evidence. In the keyword stage one of its first events moved from 590 to 510 ms after Stop onset. The original 24 external mixtures, both 25 ms lead adjustments, matched RMS, and 58 isolated Stops showed no changes. The separate interference check still triggered twice in 958 mixtures. The evidence supports a limited timing improvement and no claim of better recall.
+
+The earlier virtual desk baseline on the reserved recordings measured a 506.9 ms median and 644.1 ms P95 cancellation time in a separate run. After the change all three replays of the same six pairs met the virtual timing gate. Each run confirmed all six Stops and recovered all six Yes controls. The runs overlapped other local checks, so differences in wall time also include scheduling. The independent keyword comparison above uses input time.
+
+| Repeated virtual desk run | Median cancellation | P95 cancellation |
+| --- | ---: | ---: |
+| 1 | 468.8 ms | 642.7 ms |
+| 2 | 466.0 ms | 644.5 ms |
+| 3 | 466.3 ms | 639.6 ms |
+
+These runs do not measure speaker silence. The two unresolved mixtures in the additional cohort still prevent a full pass.
+
 ### Timing the Stop confirmation
 
 Run `python scripts/check-new-speakers.py --compare-confirmation` with both archives installed. The command runs identical PCM twice, first with the three-model agreement check disabled and then with it enabled. The 400 and 800 ms checks remain active in both runs. It reports zero-based pair indices and keyword timestamps relative to the second speaker's onset. The equal-peak and matched-RMS runs reuse speakers. A miss still fails the command even if it occurs in both runs. This measures the local keyword worker. Use the streaming checks below for the first event delivered to the application and the acoustic test for speaker cutoff.

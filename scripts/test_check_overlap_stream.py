@@ -11,6 +11,21 @@ def action(case, offset_ms, case_ms=3000, onset_ms=400, kind='keyword'):
 
 
 class DeskTimingTest(unittest.TestCase):
+    def test_cross_pairs_keep_each_yes_lead_and_exclude_original_partners(self):
+        import numpy as np
+        import runpy
+        render=runpy.run_path(str(SOURCE.with_name('check-new-speakers.py')))['cross_pairs']
+        stops=[np.full(3000,.6) for _ in range(3)]
+        voices=[np.full(3000,.55) for _ in range(3)]
+        rows=list(render(stops,voices))
+        self.assertEqual({(i,j) for i,j,_,_ in rows},{(i,j) for i in range(3) for j in range(3) if i!=j})
+        self.assertEqual(len(rows),6)
+        for i,j,mix,control in rows:
+            self.assertEqual(np.flatnonzero(control)[0],6400-(j+1)*800)
+            self.assertEqual(np.flatnonzero(mix!=control)[0],6400)
+            self.assertAlmostEqual(np.max(mix),.98)
+        with self.assertRaises(ValueError):list(render(stops,voices[:-1]))
+
     def test_aligned_control_changes_only_the_yes_start_and_checks_pcm(self):
         import numpy as np
         from overlap_metrics import match_control_leads

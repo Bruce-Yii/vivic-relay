@@ -374,6 +374,51 @@ def check_resume_guard(levels=False):
     return failed
 
 
+def cross_pairs(targets,answers):
+    """Keep each affirmative's lead while exchanging the Stop speaker."""
+    if len(targets)!=len(answers) or len(targets)<2:
+        raise ValueError('Expected matching speaker groups')
+    for i,x in enumerate(targets):
+        for j,y in enumerate(answers):
+            if i==j:
+                continue
+            start=6400-(j%5+1)*800
+            a=np.zeros(48000)
+            a[start:start+len(y)]=y
+            control=a.copy()
+            a[6400:6400+len(x)]+=x
+            yield i,j,*fit_peak(a,control)
+
+
+def compare_cross_pairs():
+    """Reused speakers and new combinations. Never count them as new people."""
+    from unittest.mock import patch
+    import stop_score
+    targets,answers,*_=cases(retakes=True)
+    if len(targets)!=PAIRS:
+        raise ValueError('Unexpected speaker count')
+    total=before_hits=after_hits=0
+    invalid=[]
+    changes=[]
+    for i,j,mix,control in cross_pairs(targets,answers):
+        pcm=paired_pcm([mix,control])[:96000]
+        with patch.object(stop_score,'DENSE_CONSENSUS',0):
+            before=list(stop_score.detect(io.BytesIO(pcm)))
+        after=list(stop_score.detect(io.BytesIO(pcm)))
+        total+=1
+        before_hits+=bool(before)
+        after_hits+=bool(after)
+        if before!=after:
+            changes.append((i,j,[t-400 for t in before],[t-400 for t in after]))
+        if (len(after)>1 or after and after[0]<=400 or
+                before and (not after or after[0]>before[0])):
+            invalid.append((i,j))
+    print('Stop mixtures only',total,'hits before/after',before_hits,after_hits)
+    print('Changed timings (Stop index, Yes index, before ms, after ms)',changes)
+    print('Premature, duplicate or regressed',invalid)
+    return bool(invalid) or after_hits!=total or total!=PAIRS*(PAIRS-1)
+
+
 def compare_confirmation(offsets=False):
     """Paired keyword ablation. Unchanged misses still fail the recall gate."""
     from unittest.mock import patch
@@ -493,6 +538,8 @@ if __name__ == '__main__':
         result=subprocess.run(['node','scripts/check-desk-overlap.mjs',str(len(audio)//2),'--strict'],
                               cwd=WORK.parent,input=raw)
         raise SystemExit(result.returncode)
+    if sys.argv[1:]==['--cross-pairs']:
+        raise SystemExit(int(compare_cross_pairs()))
     if sys.argv[1:]==['--timing-offsets']:
         raise SystemExit(int(compare_confirmation(offsets=True)))
     if sys.argv[1:]==['--compare-confirmation']:

@@ -56,10 +56,11 @@ def score(samples):
 EARLY_CONSENSUS = 8
 LATE_CONSENSUS = 16
 WORD_CONSENSUS = 32
+DENSE_CONSENSUS = 64
 
 
-def word_supported(x):
-    return probability(words,x)>.90 and probability(mixed,x)>.90
+def word_supported(predict):
+    return predict(words)>.90 and predict(mixed)>.90
 
 
 def late_prefix_matches(window):
@@ -95,25 +96,39 @@ def mixed_prefix(buf,age):
     p=probability(paired,x)
     votes=int(g>.90 and p>.90)
     if max(g,p)<=.50:return votes
+    # Votes on the same feature tensor can share predictions. Crops
+    # from a different age or onset always get their own computation.
+    scores={}
+    def predict(net):
+        if net not in scores:
+            scores[net]=probability(net,x)
+        return scores[net]
+
     r=probability(residual,x)
     # A late second voice may be weak in the paired classifier. Require
     # the same three independent votes at two adjacent aligned endpoints.
-    if age>=560 and r>.90 and word_supported(x):
+    if age>=560 and r>.90 and word_supported(predict):
         votes|=WORD_CONSENSUS
-    if (age==800 and r>.95 and g>.70 and probability(mixed,x)>.50
+    if (age==800 and r>.95 and g>.70 and predict(mixed)>.50
             and late_prefix_matches(window)):
         votes|=LATE_CONSENSUS
     if r>.98:
         votes|=2
-        if (age==480 and p>.80 and probability(affirmative,x)>.90
+        if (age==480 and p>.80 and predict(affirmative)>.90
                 and earlier_prefix_matches(window)):
             votes|=EARLY_CONSENSUS
-    if r>.80 and g>.50 and p>.90 and probability(affirmative,x)>.90:
+    if r>.80 and g>.50 and p>.90 and predict(affirmative)>.90:
         # A sustained Yes can look like overlapping voices on adjacent
         # prefixes. Veto this fallback if both word detectors reject Stop.
         # Keep independent high-confidence paths and their timing intact.
-        if probability(mixed,x)>=.10 or probability(streaming,x)>=.10:
+        if predict(mixed)>=.10 or predict(streaming)>=.10:
             votes|=4
+    # When the full-word models lag, require four strong votes on
+    # BOTH prefixes and independent mixed and streaming support at 560.
+    if (age in (480,560) and p>.90 and r>.90 and predict(words)>.90
+            and predict(affirmative)>.90 and (age==480 or
+            (predict(mixed)>.50 and predict(streaming)>.50))):
+        votes|=DENSE_CONSENSUS
     return votes
 
 
@@ -341,7 +356,7 @@ def detect(stream, on_uncertain=None):
         confirmed=age==400 and early_overlap(buf)
         if age in (480,560,640,720,800):
             current=mixed_prefix(buf,age)
-            confirmed=(bool(previous & current & (7 | WORD_CONSENSUS))
+            confirmed=(bool(previous & current & (7 | WORD_CONSENSUS | DENSE_CONSENSUS))
                        or (age==480 and bool(current & EARLY_CONSENSUS))
                        or (age==800 and bool(current & LATE_CONSENSUS)))
             if age==480 and not confirmed:

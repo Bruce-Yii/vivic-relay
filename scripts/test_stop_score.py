@@ -15,6 +15,40 @@ def replay(votes, samples):
 
 
 class PrefixTest(unittest.TestCase):
+    def test_models_run_once_per_prefix_without_cross_window_reuse(self):
+        audio=np.zeros(12800,dtype='float32')
+        with patch.object(worker,'probability',return_value=.99) as evaluate:
+            for turn in range(2):
+                votes=worker.mixed_prefix(audio,560)
+                self.assertTrue(votes & worker.DENSE_CONSENSUS)
+                for net in (worker.guard,worker.paired,worker.words,worker.residual,
+                            worker.affirmative,worker.mixed,worker.streaming):
+                    self.assertEqual(sum(c.args[0] is net for c in evaluate.call_args_list),turn+1)
+
+    def test_dense_vote_requires_both_windows_and_all_six_confirmations(self):
+        flag=worker.DENSE_CONSENSUS
+        audio=np.full(16000,2400)
+        self.assertEqual(replay([flag,flag,0,0,0],audio)[0],[560])
+        self.assertEqual(replay([flag,2,0,0,0],audio)[0],[])
+        self.assertEqual(replay([2,flag,0,0,0],audio)[0],[])
+        for missing in [None,worker.words,worker.paired,worker.residual,worker.affirmative,
+                        worker.streaming,worker.mixed]:
+            def vote(model,_):
+                if model is worker.guard:return .3
+                return .5 if model is missing else .99
+            with patch.object(worker,'probability',side_effect=vote):
+                for age in (480,560,640,720,800):
+                    mask=worker.mixed_prefix(np.zeros(12800),age)
+                    ok=(age==480 and missing in (None,worker.streaming,worker.mixed)
+                        or age==560 and missing is None)
+                    self.assertEqual(bool(mask & flag),ok,(age,missing))
+
+    def test_dense_vote_cannot_bypass_competing_word(self):
+        flag=worker.DENSE_CONSENSUS
+        with patch.object(worker,'reject_competitor',return_value=True) as veto:
+            self.assertEqual(replay([flag,flag,0,0,0],np.full(16000,2400))[0],[])
+            self.assertEqual(veto.call_args.args[1],560)
+
     def test_subframe_ending_rechecks_the_same_onset_and_keeps_competitor_veto(self):
         audio=np.r_[np.zeros(64),np.linspace(.1,.2,12736)].astype('float32')
         original=audio.copy()
