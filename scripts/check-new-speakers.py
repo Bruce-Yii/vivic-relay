@@ -75,17 +75,18 @@ def word(samples):
     return x[np.flatnonzero(abs(x)>.03)[0]:]
 
 
-def check_competing_stream(*, late_only=False):
+def check_competing_stream(*, late_only=False, word_only=False):
     """Stress test only. These speakers can overlap training and development."""
     import stop_score
     from unittest.mock import patch
     original=stop_score.mixed_prefix
 
     def isolated(buf,age):
+        if word_only:return original(buf,age) & stop_score.WORD_CONSENSUS
         return original(buf,age) & stop_score.LATE_CONSENSUS if age==800 else 0
 
     def replay(pcm):
-        if not late_only:
+        if not (late_only or word_only):
             return list(stop_score.detect(io.BytesIO(pcm)))
         with patch.object(stop_score,'score',lambda _:0),patch.object(stop_score,'mixed_prefix',isolated), \
                 patch.object(stop_score,'early_overlap',lambda _:False),patch.object(stop_score,'ending_overlap',lambda _:False), \
@@ -136,7 +137,7 @@ def check_competing_stream(*, late_only=False):
     if count!=958:
         raise ValueError(f'Expected 958 mixtures, got {count}')
     print('Shared gain applied to',attenuated,'of',count,'mixtures')
-    print('Late only' if late_only else 'All keyword paths','false stops',len(alarms),'of',count,alarms)
+    print('Word consensus only' if word_only else 'Late only' if late_only else 'All keyword paths','false stops',len(alarms),'of',count,alarms)
     print('Both speakers outside Mini Speech Commands',len(separated_alarms),'of',separated,separated_alarms)
     return bool(alarms)
 
@@ -394,13 +395,12 @@ def compare_confirmation(offsets=False):
         regressions=[]
         for i,a in enumerate(clips):
             pcm=(np.clip(a,-1,1)*32767).astype('<i2').tobytes()
-            with patch.object(stop_score,'early_overlap',return_value=False), \
-                    patch.object(stop_score,'ending_overlap',return_value=False):
+            with patch.object(stop_score,'word_supported',return_value=False):
                 before=list(stop_score.detect(io.BytesIO(pcm)))
             after=list(stop_score.detect(io.BytesIO(pcm)))
             if i<pairs and not after:
                 misses.append(i)
-            if (len(after)>1 or (after and (i>=pairs or after[0]<400))
+            if (len(after)>1 or (after and (i>=pairs or after[0]<=400))
                     or (before and i<pairs and (not after or after[0]>before[0]))):
                 regressions.append(i)
             if before!=after:
@@ -457,6 +457,18 @@ def desk_timing_cases(render=cases):
     return mixed+controls
 
 
+def paired_pcm(audio):
+    """Verify the clock on the exact PCM delivered to the desk."""
+    pcm=(np.asarray(audio).clip(-1,1)*32767).astype('<i2')
+    if pcm.ndim!=2 or pcm.shape[1]!=48000 or len(pcm)<2 or len(pcm)%2:
+        raise ValueError('Expected pairs of three-second clips')
+    for mixed,control in zip(*np.split(pcm,2)):
+        # Shared gain makes the first changed sample the added Stop.
+        if not np.any(control) or np.any(mixed[:6400]!=control[:6400]) or mixed[6400]==control[6400]:
+            raise ValueError('Expected the added voice at exactly 400 ms')
+    return pcm.tobytes()
+
+
 def weak_ack_cases():
     """Repeat the soft-onset regression at three gains with matching controls."""
     controls=runpy.run_path(str(Path(__file__).with_name('check-stop-negatives.py')))
@@ -477,7 +489,7 @@ if __name__ == '__main__':
     if sys.argv[1:] in (['--desk-timing'],['--desk-weak-ack']):
         import subprocess
         audio=desk_timing_cases() if sys.argv[1]=='--desk-timing' else weak_ack_cases()
-        raw=(np.concatenate(audio).clip(-1,1)*32767).astype('<i2').tobytes()
+        raw=paired_pcm(audio)
         result=subprocess.run(['node','scripts/check-desk-overlap.mjs',str(len(audio)//2),'--strict'],
                               cwd=WORK.parent,input=raw)
         raise SystemExit(result.returncode)
@@ -485,6 +497,8 @@ if __name__ == '__main__':
         raise SystemExit(int(compare_confirmation(offsets=True)))
     if sys.argv[1:]==['--compare-confirmation']:
         raise SystemExit(int(compare_confirmation()))
+    if sys.argv[1:]==['--competing-word']:
+        raise SystemExit(int(check_competing_stream(word_only=True)))
     if sys.argv[1:] in (['--competing-stream'],['--competing-late']):
         raise SystemExit(int(check_competing_stream(late_only='--competing-late' in sys.argv)))
     if sys.argv[1:]==['--retakes']:

@@ -40,6 +40,20 @@ export function deskOnsetMs(pcm,control){
   throw new Error('An isolated control must contain speech');
 }
 
+// Use the same half-open wall-clock window for every trial. The decoder
+// can still send actions after the final frame. Report these separately
+// so they cannot rescue a miss or hide an extra interruption.
+export function deskWindow(log,index,duration,last=false){
+  const start=index*duration,end=start+duration;
+  const events=[],late=[];
+  for(const e of log){
+    if(e.ms<start)continue;
+    if(e.ms<end && Number.isFinite(e.inputMs))events.push(e);
+    else if(last && /^(?:audio-|stop$|cancel$|pause$|interrupt$|clip$|blockers$)/.test(e.type))late.push(e.type);
+  }
+  return {events,late};
+}
+
 // Virtual cancellation is separate from keyword recognition and physical
 // silence. Exclude failed cases from latency but never from the verdict.
 export function deskMetrics(rows,pairs){

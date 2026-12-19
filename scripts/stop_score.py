@@ -55,6 +55,11 @@ def score(samples):
 
 EARLY_CONSENSUS = 8
 LATE_CONSENSUS = 16
+WORD_CONSENSUS = 32
+
+
+def word_supported(x):
+    return probability(words,x)>.90 and probability(mixed,x)>.90
 
 
 def late_prefix_matches(window):
@@ -91,6 +96,10 @@ def mixed_prefix(buf,age):
     votes=int(g>.90 and p>.90)
     if max(g,p)<=.50:return votes
     r=probability(residual,x)
+    # A late second voice may be weak in the paired classifier. Require
+    # the same three independent votes at two adjacent aligned endpoints.
+    if age>=560 and r>.90 and word_supported(x):
+        votes|=WORD_CONSENSUS
     if (age==800 and r>.95 and g>.70 and probability(mixed,x)>.50
             and late_prefix_matches(window)):
         votes|=LATE_CONSENSUS
@@ -299,7 +308,7 @@ def detect(stream, on_uncertain=None):
         confirmed=age==400 and early_overlap(buf)
         if age in (480,560,640,720,800):
             current=mixed_prefix(buf,age)
-            confirmed=(bool(previous & current & 7)
+            confirmed=(bool(previous & current & (7 | WORD_CONSENSUS))
                        or (age==480 and bool(current & EARLY_CONSENSUS))
                        or (age==800 and bool(current & LATE_CONSENSUS)))
             if age==480 and not confirmed:

@@ -11,6 +11,21 @@ def action(case, offset_ms, case_ms=3000, onset_ms=400, kind='keyword'):
 
 
 class DeskTimingTest(unittest.TestCase):
+    def test_quantized_pairs_require_exact_second_voice_onset(self):
+        import runpy
+        import numpy as np
+        pack=runpy.run_path(str(SOURCE.with_name('check-new-speakers.py')))['paired_pcm']
+        control=np.zeros(48000)
+        control[1000:9000]=.2
+        mixed=control.copy()
+        mixed[6400]+=.1
+        self.assertEqual(len(pack([mixed,control])),192000)
+        for pos in (6399,6400,6401):
+            wrong=control.copy()
+            wrong[pos]+=1e-12 if pos==6400 else .1
+            with self.assertRaises(ValueError):
+                pack([wrong,control])
+
     def test_pairs_stay_aligned_when_the_first_speaker_moves(self):
         import runpy
         render=runpy.run_path(str(SOURCE.with_name('check-new-speakers.py')))['desk_timing_cases']
@@ -93,6 +108,14 @@ class NearestRankTest(unittest.TestCase):
 
 
 class HoldoutStatsTest(unittest.TestCase):
+    def test_frame_ending_at_onset_contains_no_stop_samples(self):
+        row = action(1, 0)
+        row[4] += 80
+        result = holdout_stats([action(0, 300), row], 2)
+        self.assertEqual(result['premature'], [1])
+        self.assertEqual(result['missed'], [1])
+        self.assertFalse(passes_replay(result))
+
     def test_before_stop_is_not_a_hit_even_when_delivery_is_late(self):
         row = action(0, -10)
         row[4] += 100

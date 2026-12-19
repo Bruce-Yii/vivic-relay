@@ -1,7 +1,21 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {setup,deskOnsetMs,deskMetrics,deskTimings,checkResume,stopPlayback} from './desk-fixture.mjs';
+import {deskWindow,setup,deskOnsetMs,deskMetrics,deskTimings,checkResume,stopPlayback} from './desk-fixture.mjs';
 import {setImmediate as flush} from 'node:timers/promises';
+
+test('decoder drain cannot extend the last trial or hide a late action',()=>{
+  const log=[
+    {ms:6999,inputMs:7000,type:'clip'},
+    {ms:7000,inputMs:7020,type:'blockers'},
+    {ms:13999,inputMs:14000,type:'audio-paused'},
+    {ms:13999.5,inputMs:Infinity,type:'stop'},
+    {ms:14000,inputMs:Infinity,type:'audio-cancelled'}
+  ];
+  assert.deepEqual(deskWindow(log,0,7000).events,[log[0]]);
+  const last=deskWindow(log,1,7000,true);
+  assert.deepEqual(last.events,log.slice(1,3));
+  assert.deepEqual(last.late,['stop','audio-cancelled']);
+});
 
 test('virtual desk rejects slow cancellations even if all controls are correct',()=>{
   const rows=Array.from({length:40},(_,i)=>({i,expected:i<20?'stop':'ack',cancelMs:500,reasons:[]}));

@@ -223,12 +223,29 @@ class PrefixTest(unittest.TestCase):
         self.assertEqual(replay([2,4,2,4,2],audio)[0],[])
         self.assertEqual(replay([2,6,0,0,0],audio)[0],[560])
 
+    def test_word_vote_requires_two_consecutive_agreements(self):
+        audio=np.full(16000,2400)
+        for votes,expected in [([0,32,32,0,0],[640]),([0,32,0,32,0],[]),([0,32,2,4,0],[])]:
+            self.assertEqual(replay(votes,audio)[0],expected)
+
+    def test_word_vote_requires_three_models_above_threshold(self):
+        for missing in [None,worker.words,worker.mixed,worker.residual]:
+            def vote(net,_):
+                if net is missing:return .90
+                return .95 if net in (worker.words,worker.mixed,worker.residual) else .6
+            with patch.object(worker,'probability',side_effect=vote):
+                for age in (480,560,640,720,800):
+                    mask=worker.mixed_prefix(np.zeros(12800),age)
+                    self.assertEqual(bool(mask & 32),missing is None and age>=560)
+
+    @patch.object(worker,'word_supported',lambda _:False)
     def test_prefix_votes_require_independent_support(self):
         for scores,expected in [([.3,.4],0),([.5,.8,.99],2),([.6,.95,.85,.96,.4],4),
                                 ([.6,.95,.85,.80],0),([.99]*5,7)]:
             with patch.object(worker,'probability',side_effect=scores):
                 self.assertEqual(worker.mixed_prefix(np.zeros(12800),640),expected)
 
+    @patch.object(worker,'word_supported',lambda _:False)
     def test_two_word_rejections_veto_only_the_fallback(self):
         for scores,expected in [([.83,.97,.88,.95,.04,.02],0),
                                 ([.83,.97,.88,.95,.04,.25],4),
@@ -273,6 +290,7 @@ class PrefixTest(unittest.TestCase):
             with self.subTest(i=i),patch.object(worker,'probability',side_effect=partial):
                 self.assertFalse(worker.mixed_prefix(x,480)&worker.EARLY_CONSENSUS)
 
+    @patch.object(worker,'word_supported',lambda _:False)
     def test_late_consensus_needs_a_new_word_at_the_same_onset(self):
         audio=np.linspace(.1,.4,12800,dtype='float32')
         original=audio.copy()

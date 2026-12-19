@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {registerHooks} from 'node:module';
 import {setTimeout as sleep} from 'node:timers/promises';
-import {setup,deskOnsetMs,deskMetrics,deskTimings,checkResume,stopPlayback} from './desk-fixture.mjs';
+import {deskWindow,setup,deskOnsetMs,deskMetrics,deskTimings,checkResume,stopPlayback} from './desk-fixture.mjs';
 
 const pairs=Number(process.argv[2]);
 const strict=process.argv.includes('--strict');
@@ -211,7 +211,8 @@ await sleep(100);
 assert.equal(onsets.length,schedule.length);
 if(manual){
   for(const [i,index] of schedule.entries()){
-    const events=log.filter(e=>e.ms>=i*duration && (i===schedule.length-1||e.ms<(i+1)*duration));
+    const {events,late}=deskWindow(log,i,duration,i===schedule.length-1);
+    assert.deepEqual(late,[],'Actions after manual trial: '+late.join(', '));
     const cue=events.find(e=>e.type==='clip');
     const after=events.filter(e=>cue && e.ms>=cue.ms);
     const act=after.find(e=>e.type==='operator');
@@ -230,13 +231,13 @@ if(manual){
 }
 const errors=[],results=[];
 for(const [i,at] of onsets.entries()){
-  const events=log.filter(e=>e.ms>=i*duration && (i===onsets.length-1||e.ms<(i+1)*duration));
+  const {events,late}=deskWindow(log,i,duration,i===onsets.length-1);
   const cue=events.find(e=>e.type==='clip');
   const after=events.filter(e=>cue && e.ms>=cue.ms);
   const cancels=after.filter(e=>e.type==='cancel'||e.type==='pause');
   const stops=after.filter(e=>e.type==='stop');
   const audio=after.filter(e=>e.type.startsWith('audio-')).map(e=>e.type);
-  const reasons=[];
+  const reasons=late.length?['late actions: '+late.join(', ')]:[];
   const playing=after.find(e=>e.type==='audio-playing');
   if(!cue||!playing||playing.ms>=at||events.filter(e=>e.type==='blockers').length!==1)reasons.push('missing or late reply');
   if(events.filter(e=>e.type==='clip').length!==1)reasons.push('reply count');
