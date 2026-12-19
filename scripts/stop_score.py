@@ -211,6 +211,54 @@ def uncertain_overlap(buf):
     return corroborated
 
 
+def weak_lead(buf):
+    """Check for a soft rising onset already in progress before the energy gate."""
+    levels=np.mean(buf[:3840].reshape(24,160)**2,axis=1)
+    active=np.flatnonzero(levels>.0025**2)
+    if (len(active)<16 or levels.max()>.01**2 or
+            levels[-8:].mean()<=1.5*levels[:8].mean()):
+        return False
+    # A shifted window that excludes the initial syllable can look like
+    # two voices. Require both earlier prefixes to disagree before relying
+    # on the ordinary transcript decision. Never override a detected Stop.
+    start=active[0]*160
+    window=np.zeros(12800,dtype='float32')
+    for end in (480*16,560*16):
+        window[:end]=buf[start:start+end]
+        x=features(window[None])
+        if probability(residual,x)>.60 or probability(paired,x)>.50:
+            return False
+    return True
+
+
+def interrupted_ack(buf):
+    """A sharp level change under continuing speech makes automatic release unsafe."""
+    # Look for a 20 dB drop between adjacent 20 ms windows near a loud
+    # syllable. Require a sustained tail within 24 dB of the peak frame
+    # across the next 80 ms, with a small absolute noise floor.
+    # The edge need not fall on a frame boundary. Use float64 for subtraction.
+    clip=buf[-560*16:]
+    energy=np.r_[0.,np.cumsum(clip.astype('float64')**2)]
+    frames=energy[320:]-energy[:-320]
+    before=frames[:-1280]
+    after=frames[320:-960]
+    edges=np.flatnonzero((before>=frames.max()*.25) & (before>100*after))
+    if not edges.size:
+        return False
+    # Sustained foreground, not a faint decay or an isolated click.
+    tail=frames[edges[:,None]+np.arange(320,1281,320)]
+    if not np.any(np.all(tail>max(320*.0025**2,frames.max()/256),axis=1)):
+        return False
+    # A level drop by itself is not proof of an interruption. Require
+    # mixture support above chance on both aligned prefixes. Never cancel.
+    window=np.zeros(12800,dtype='float32')
+    for end in (480*16,560*16):
+        window[:end]=clip[:end]
+        if probability(paired,features(window[None]))<=1/3:
+            return False
+    return True
+
+
 def detect(stream, on_uncertain=None):
     buf=np.zeros(12800,dtype='float32')
     hit=0
@@ -259,8 +307,9 @@ def detect(stream, on_uncertain=None):
             if age==800 and not confirmed:
                 confirmed=ending_overlap(buf)
             previous=current
-        if on_uncertain and age==560 and not confirmed and uncertain_overlap(buf):
-            on_uncertain(onset,clock)
+        if on_uncertain and age==560 and not confirmed:
+            if (uncertain_overlap(buf) and not weak_lead(buf)) or interrupted_ack(buf):
+                on_uncertain(onset,clock)
         conf=score(buf)
         hit=((hit<<1)|int(conf>.90)) & 1023
         if confirmed or hit.bit_count()>=3:

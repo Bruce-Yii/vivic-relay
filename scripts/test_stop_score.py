@@ -320,6 +320,79 @@ class PrefixTest(unittest.TestCase):
             with self.subTest(votes=votes),patch.object(worker,'probability',side_effect=votes):
                 self.assertEqual(worker.uncertain_overlap(audio),expected)
 
+    def test_weak_lead_rechecks_only_sustained_rising_audio(self):
+        audio=np.zeros(12800,dtype='float32')
+        audio[320:2560]=.003
+        audio[2560:3840]=.007
+        audio[3840:]=.12
+        crops=[]
+        with patch.object(worker,'probability',return_value=.1),patch.object(
+                worker,'features',side_effect=lambda x:crops.append(x[0].copy())):
+            self.assertTrue(worker.weak_lead(audio))
+        self.assertEqual(len(crops),2)
+        for crop,end in zip(crops,(7680,8960)):
+            np.testing.assert_array_equal(crop[:end],audio[320:320+end])
+            self.assertFalse(crop[end:].any())
+        for i in range(4):
+            votes=[.1]*4
+            votes[i]=.8
+            with patch.object(worker,'probability',side_effect=votes):
+                self.assertFalse(worker.weak_lead(audio))
+        for lead in (np.zeros(3840),np.full(3840,.006),np.full(3840,.05),
+                     np.repeat([0.,.005],1920)):
+            audio[:3840]=lead
+            self.assertFalse(worker.weak_lead(audio))
+
+    def test_weak_lead_does_not_override_edge_or_keyword(self):
+        samples=np.full(16000,2000,dtype='<i2').tobytes()
+        for edge,stop in [(True,False),(False,True),(False,False)]:
+            warnings=[]
+            with patch.object(worker,'weak_lead',return_value=True),patch.object(
+                    worker,'uncertain_overlap',return_value=True),patch.object(
+                    worker,'interrupted_ack',return_value=edge),patch.object(
+                    worker,'score',return_value=0),patch.object(worker,'early_overlap',return_value=stop),patch.object(
+                    worker,'mixed_prefix',return_value=0),patch.object(worker,'ending_overlap',return_value=False):
+                hits=list(worker.detect(io.BytesIO(samples),lambda a,b:warnings.append((a,b))))
+                self.assertEqual(hits,[400] if stop else [])
+                self.assertEqual(warnings,[(0,560)] if edge else [])
+
+    def test_level_edge_requires_continuing_audio_and_two_mixture_checks(self):
+        # Place the change between frame boundaries, with a quiet continuing tail.
+        clip=np.zeros(8960,dtype='float32')
+        clip[1000:3643]=.4
+        clip[3643:]=.032
+        for gain in (.25,.5,1.,2.):
+            with patch.object(worker,'probability',side_effect=[.7,.8]):
+                self.assertTrue(worker.interrupted_ack(clip*gain))
+        for votes in ([.3],[.8,1/3]):
+            with patch.object(worker,'probability',side_effect=votes):
+                self.assertFalse(worker.interrupted_ack(clip))
+        with patch.object(worker,'probability',return_value=1.) as vote:
+            for tail in (0.,.012,.08):
+                clip[3643:]=tail
+                self.assertFalse(worker.interrupted_ack(clip))
+            clip[3643:]=.032
+            clip[4100:4600]=0
+            self.assertFalse(worker.interrupted_ack(clip))
+            self.assertFalse(worker.interrupted_ack(np.zeros_like(clip)))
+            vote.assert_not_called()
+
+    def test_level_edge_only_inhibits_resume_at_560_ms(self):
+        x=np.full(12800,2400,dtype='<i2')
+        warnings=[]
+        with patch.object(worker,'score',return_value=0),patch.object(
+                worker,'mixed_prefix',return_value=0),patch.object(
+                worker,'early_overlap',return_value=False),patch.object(
+                worker,'ending_overlap',return_value=False),patch.object(
+                worker,'uncertain_overlap',return_value=False),patch.object(
+                worker,'interrupted_ack',return_value=True) as check:
+            self.assertEqual(list(worker.detect(io.BytesIO(x.tobytes()))),[])
+            check.assert_not_called()
+            self.assertEqual(list(worker.detect(io.BytesIO(x.tobytes()),
+                lambda start,end:warnings.append((start,end)))),[])
+            self.assertEqual(warnings,[(0,560)])
+            check.assert_called_once()
+
     def test_veto_cannot_issue_a_stop_and_resets_at_a_new_onset(self):
         x=np.full(12800,2000,dtype='<i2')
         pcm=np.concatenate([x,np.zeros(8000,dtype='<i2'),x]).tobytes()

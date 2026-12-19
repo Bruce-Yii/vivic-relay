@@ -10,6 +10,20 @@ def action(case, offset_ms, case_ms=3000, onset_ms=400, kind='keyword'):
             case * case_ms + onset_ms + offset_ms]
 
 
+class DeskTimingTest(unittest.TestCase):
+    def test_pairs_stay_aligned_when_the_first_speaker_moves(self):
+        import runpy
+        render=runpy.run_path(str(SOURCE.with_name('check-new-speakers.py')))['desk_timing_cases']
+        def clips(*,lead_adjustment_ms):
+            return [(lead_adjustment_ms,i) for i in range(48)]
+        items=render(clips)
+        expected=[(delta,i) for delta in (-25,25) for i in (0,1,4,16,17)]
+        self.assertEqual(items[:10],expected)
+        self.assertEqual(items[10:],[(d,i+24) for d,i in expected])
+        with self.assertRaises(ValueError):
+            render(lambda **kw: [None]*47)
+
+
 class NoisyStopTest(unittest.TestCase):
     def test_remove_partner_and_keep_tail_at_original_time(self):
         import runpy

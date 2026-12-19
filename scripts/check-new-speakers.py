@@ -3,6 +3,7 @@ https://storage.googleapis.com/download.tensorflow.org/data/speech_commands_test
 No extraction, microphone, network, or Jira access.
 """
 import hashlib
+import itertools
 import io
 from pathlib import Path
 import runpy
@@ -325,7 +326,7 @@ def check_ack_release():
     return bool(alarms)
 
 
-def check_resume_guard():
+def check_resume_guard(levels=False):
     """Isolate the veto from true Stop actions, across four PCM alignments."""
     from unittest.mock import patch
     import stop_score
@@ -343,19 +344,30 @@ def check_resume_guard():
     with patch.object(stop_score,'score',lambda _:0), patch.object(stop_score,'mixed_prefix',lambda *_:0), \
             patch.object(stop_score,'early_overlap',lambda _:False),patch.object(stop_score,'ending_overlap',lambda _:False), \
             patch.object(stop_score,'finished_stop',lambda _:False):
+        gains=(.25,.5,1.,1.5,2.) if levels else (1.,)
         for label,clips in groups:
             flagged=[]
+            added=[]
             for i,x in enumerate(clips):
-                for shift in (0,40,80,120):
-                    pcm=(np.pad(x,(6400+shift,12800)).clip(-1,1)*32767).astype('<i2')
+                for gain,shift in itertools.product(gains,(0,40,80,120)):
+                    pcm=(np.pad(x*gain,(6400+shift,12800)).clip(-1,1)*32767).astype('<i2')
                     warnings=[]
                     hits=list(stop_score.detect(io.BytesIO(pcm.tobytes()),
                         lambda start,end:warnings.append((start,end))))
                     if hits:
                         raise AssertionError('A veto became a command')
                     if warnings:
-                        flagged.append((i,shift))
-            print(label,'isolated Yes vetoes',len(flagged),'of',4*len(clips),
+                        flagged.append((i,shift,gain))
+                        if levels:
+                            prior=[]
+                            with patch.object(stop_score,'interrupted_ack',return_value=False):
+                                list(stop_score.detect(io.BytesIO(pcm.tobytes()),
+                                    lambda start,end:prior.append((start,end))))
+                            if set(warnings)-set(prior):
+                                added.append((i,shift,gain))
+            if levels:
+                print(label,'new vetoes from level edges',len(added),added,flush=True)
+            print(label,'isolated Yes vetoes',len(flagged),'of',len(gains)*4*len(clips),
                   'across',len(clips),'speakers',flagged,flush=True)
             failed |= bool(flagged)
     return failed
@@ -399,7 +411,76 @@ def compare_confirmation(offsets=False):
     return failed
 
 
+def compare_resume_guards():
+    """Check the first 560 ms decision only, even when a real Stop would win."""
+    from stop_score import uncertain_overlap, interrupted_ack, weak_lead
+    failed=False
+    for label,delta in (('short',-25),('original',0),('long',25),('matched RMS',0)):
+        audio=cases(equal_rms=label=='matched RMS',lead_adjustment_ms=delta)
+        before=after=0
+        lost=[]
+        count=0
+        for i,x in enumerate(audio[:PAIRS]):
+            for gain,shift in itertools.product((.25,.5,1.,1.5,2.),(0,40,80,120)):
+                pcm=(np.pad(x*gain,(shift,0)).clip(-1,1)*32767).astype('<i2')
+                samples=pcm.astype('float32')/32768
+                levels=np.mean(samples[:len(samples)//160*160].reshape(-1,160)**2,axis=1)
+                active=np.flatnonzero(levels>.0001)
+                if not active.size:
+                    raise ValueError('Missing voice in mixture')
+                t=int(active[0])*160
+                buf=np.pad(samples[max(0,t-3840):t+8960],(max(0,3840-t),0))
+                if len(buf)!=12800:
+                    raise ValueError('Incomplete window')
+                old=uncertain_overlap(buf)
+                new=(old and not weak_lead(buf)) or interrupted_ack(buf)
+                count+=1
+                before+=int(old)
+                after+=int(new)
+                if old and not new:
+                    lost.append((i,gain,shift))
+        print(label,'trials',count,'previous holds',before,'current holds',after,'lost',lost,flush=True)
+        failed |= bool(lost) or count!=PAIRS*20
+    return failed
+
+
+def desk_timing_cases(render=cases):
+    """Replay known timing-sensitive pairs, then the matching isolated Yes clips."""
+    mixed,controls=[],[]
+    for delta in (-25,25):
+        audio=render(lead_adjustment_ms=delta)
+        if len(audio)!=2*PAIRS:
+            raise ValueError('Incomplete source for timing replay')
+        for i in (0,1,4,16,17):
+            mixed.append(audio[i])
+            controls.append(audio[PAIRS+i])
+    return mixed+controls
+
+
+def weak_ack_cases():
+    """Repeat the soft-onset regression at three gains with matching controls."""
+    controls=runpy.run_path(str(Path(__file__).with_name('check-stop-negatives.py')))
+    with zipfile.ZipFile(WORK/'mini_speech_commands.zip') as archive:
+        voices=list(controls['words'](archive,'yes'))
+    if len(voices)!=75:
+        raise ValueError('Unexpected validation speaker count')
+    voice=voices[23]
+    yes=np.pad(voice,(6400,48000-6400-len(voice)))
+    audio=cases()
+    gains=(.25,.5,1.)
+    # Subtract the matching Yes at shared gain to isolate each Stop.
+    mixed=[yes*g+(audio[i]-audio[PAIRS+i])*g for i,g in enumerate(gains)]
+    return mixed+[yes*g for g in gains]
+
+
 if __name__ == '__main__':
+    if sys.argv[1:] in (['--desk-timing'],['--desk-weak-ack']):
+        import subprocess
+        audio=desk_timing_cases() if sys.argv[1]=='--desk-timing' else weak_ack_cases()
+        raw=(np.concatenate(audio).clip(-1,1)*32767).astype('<i2').tobytes()
+        result=subprocess.run(['node','scripts/check-desk-overlap.mjs',str(len(audio)//2),'--strict'],
+                              cwd=WORK.parent,input=raw)
+        raise SystemExit(result.returncode)
     if sys.argv[1:]==['--timing-offsets']:
         raise SystemExit(int(compare_confirmation(offsets=True)))
     if sys.argv[1:]==['--compare-confirmation']:
@@ -408,6 +489,10 @@ if __name__ == '__main__':
         raise SystemExit(int(check_competing_stream(late_only='--competing-late' in sys.argv)))
     if sys.argv[1:]==['--retakes']:
         raise SystemExit(int(check_retakes()))
+    if sys.argv[1:]==['--guard-mixtures']:
+        raise SystemExit(int(compare_resume_guards()))
+    if sys.argv[1:]==['--guard-levels']:
+        raise SystemExit(int(check_resume_guard(levels=True)))
     if sys.argv[1:]==['--guard-resume']:
         raise SystemExit(int(check_resume_guard()))
     if sys.argv[1:]==['--ack-release']:
