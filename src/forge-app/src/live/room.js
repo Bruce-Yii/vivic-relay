@@ -14,7 +14,7 @@ export { reviewChoices };
 
 // The transcript stays in this window. Only the explicitly selected proposal goes
 // to the resolver. Currentness depends on the turn sequence, not string equality.
-export function makeRoom(invoke, render, interrupt, now=Date.now) {
+export function makeRoom(invoke, render, interrupt, now=Date.now, hasIssue=()=>true) {
   let stream = meetingStream(), seq = 0, deskChanges = 0;
   const guard = reviewGate();
   const superseded=new Set();
@@ -46,6 +46,7 @@ export function makeRoom(invoke, render, interrupt, now=Date.now) {
   // A foreground review supersedes any older read. Passive reads never receive
   // meeting text, and never create or authorize a comment preview.
   function refresh(anchor=null) {
+    if(!hasIssue())return;
     if (state.posting || state.checking || state.refreshing) return;
     if (state.reading) {
       const lookup=pendingReceipt;
@@ -183,6 +184,10 @@ export function makeRoom(invoke, render, interrupt, now=Date.now) {
   function select(index,scopeIndex) {
     const turn=reviewChoices(state.turns).get(index);
     if (state.posting || !turn?.invalidates || turn.scopeIndex!==scopeIndex || turn.text.length>400) return;
+    if(!hasIssue()){
+      if(state.example)set({selected:turn,checked:null,checking:false,evidence:null});
+      return;
+    }
     interrupt();
     set({selected:turn,checked:null,checking:true,refreshing:false,sourceError:'',notice:'',error:'',query:null,followUntil:0,handoff:null,reading:false});
     return guard.run(()=>invoke('reviewRelay',{plan:turn.text}),result=>{

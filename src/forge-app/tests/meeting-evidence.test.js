@@ -4,7 +4,7 @@ import { meetingEvidence,relayReview } from '../src/relayService.js';
 import { makeRoom } from '../src/live/room.js';
 import { badIssue } from './fixtures.js';
 
-function setup(){
+function setup(hasIssue){
   const raw=badIssue(),calls=[];
   let state,reads=0,stops=0;
   const client={getIssueRaw:async()=>{reads++;return raw;}};
@@ -13,7 +13,7 @@ function setup(){
     if(name==='meetingEvidence')return meetingEvidence(client,raw.key);
     if(name==='reviewRelay')return relayReview(client,raw.key,args);
     throw Error('Unexpected write');
-  },s=>state=s,()=>stops++);
+  },s=>state=s,()=>stops++,Date.now,hasIssue);
   return {room,client,calls,raw,get state(){return state;},get stops(){return stops;},get reads(){return reads;}};
 }
 
@@ -152,4 +152,25 @@ test('interrupting the example during a Jira lookup leaves only the corrected re
   assert.equal(state.example,0);
   assert.equal(state.turns.length,1);
   assert.equal(jobs.length,2);
+});
+
+test('the local example checks only the latest plan after a work item becomes available',async()=>{
+  let available=false;
+  const f=setup(()=>available);
+  await f.room.tryRelease();
+  assert.match(f.state.selected.text,/25%/);
+  await f.room.tryRelease();
+  await f.room.select(1);
+  await f.room.refresh();
+  assert.equal(f.state.turns[1].replacedBy,2);
+  assert.equal(f.state.checked,null);
+  assert.equal(f.state.evidence,null);
+  assert.equal(f.state.checking,false);
+  assert.deepEqual(f.calls,[]);
+  available=true;
+  await f.room.select(f.state.selected.index);
+  assert.equal(f.state.checked.review.pending[0].key,'PROJ-88');
+  assert.match(f.state.checked.review.plan,/Android only at 5%/);
+  await f.room.post(f.state.checked);
+  assert.deepEqual(f.calls.map(c=>c[0]),['reviewRelay']);
 });

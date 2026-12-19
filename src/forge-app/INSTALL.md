@@ -1,6 +1,6 @@
 # VIVIC Relay and Context Card for Jira — installation and test guide
 
-> **Production 2.39.0** supports direct lookup by work item key and manual meeting turns in the same window.
+> **Production 2.40.0** supports direct lookup by work item key and manual meeting turns in the same window.
 > The existing demo site has Relay installed. Independent installation on a second site remains unverified.
 
 ## Install from the competition entry
@@ -9,12 +9,16 @@
    submission. The public source repository does not include this private link.
 2. Check for **Context Card for Jira** and **For Jira**. Choose **Get app**,
    select the intended Jira Cloud site and review the permissions below.
-3. After installation, open a work item or the **VIVIC Relay** project page. Choose a work item you can read before starting the read-only example.
+3. After installation, open a work item or the **VIVIC Relay** project page. You can preview the correction before selecting a work item. Checking live Jira evidence requires a readable work item.
    For an empty project, follow the setup steps below. No Forge CLI or local audio setup is needed.
 
 ## Starting with an empty project
 
-Open **VIVIC Relay** in the project navigation. If you have a work item, enter its key
+Open **VIVIC Relay** in the project navigation. Choose **Preview without a work item**, then **Interrupt with a correction**. Compare the original 25% plan with the revised 5% Android plan. **Local preview** shows the wording only. No issue is created and no Jira evidence is shown.
+
+Select **Choose a work item** to check the current sample against Jira. The sample stays read-only. You can also select **Exit example** to clear it.
+
+If you have a work item, enter its key
 and select **Open**. This works independently of the recent list. Use a key from the current project. If Relay cannot verify your key, the current meeting stays open and the entry remains editable. Before you open the first item, **Create in Jira** also stays available. An error can mean that Jira is slow or the item is unavailable to your account.
 If you have no work items, **Create in Jira** opens Jira’s own form. Cancel to leave Jira unchanged.
 Only submit that form if you intend to create a real work item. When the form returns one item, Relay uses your Jira access to

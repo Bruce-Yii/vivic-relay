@@ -448,3 +448,78 @@ test('a delayed direct lookup cannot replace a newer entry, menu choice or locke
     assert.doesNotMatch($('lookupHelp').textContent,/Checking/);
   }
 });
+
+test('a stalled project list never locks direct access or resets a verified choice',async()=>{
+  const {projectPicker}=await import('../src/live/app.js');
+  const old=globalThis.document;
+  globalThis.document={createElement:()=>({})};
+  try{
+    for(const response of [null,{ok:true,issues:[]},{ok:true,issues:[{key:'OPS-4',summary:'same'},{key:'OPS-5',summary:'another'}]}]){
+      const elements={},$=id=>elements[id]??={};
+      const menu=$('issues'),pending=Promise.withResolvers(),selected=[];
+      menu.options=[{value:''}];
+      menu.append=o=>menu.options.push(o);
+      projectPicker($,'OPS',pending.promise,k=>selected.push(k),async()=>{},null,async key=>({ok:true,evidence:{key}}));
+      assert.match($('startupTitle').textContent,/Loading/);
+      assert.equal($('createIssue').hidden,false);
+      $('directKey').value='OPS-4';
+      await $('lookup').onsubmit({preventDefault(){}});
+      $('directKey').value='OPS-6';
+      pending.resolve(response);
+      await pending.promise;
+      assert.equal($('recent').hidden,false);
+      assert.equal(menu.value,'OPS-4');
+      assert.equal(menu.options.filter(o=>o.value==='OPS-4').length,1);
+      assert.equal(menu.options.length,response?.issues?.length?3:2);
+      assert.equal($('directKey').value,'OPS-6');
+      assert.deepEqual(selected,['OPS-4']);
+    }
+  }finally{globalThis.document=old;}
+});
+
+test('first visit can revise locally, open a real key and never post the example',async t=>{
+  const {mount}=await import('../src/live/app.js');
+  const el=()=>({value:'',textContent:'',form:{},children:[],focus(){},append(child){this.children.push(child);},
+    replaceChildren(){this.children=[];},get options(){return this.children;}});
+  const elements={},byId=id=>elements[id]??=el();
+  let cleanup;
+  for(const [name,value] of Object.entries({
+    document:{getElementById:byId,createElement:el,addEventListener(){}},
+    window:{addEventListener(type,fn){if(type==='pagehide')cleanup=fn;}},innerWidth:1024
+  })){
+    const old=Object.getOwnPropertyDescriptor(globalThis,name);
+    Object.defineProperty(globalThis,name,{value,configurable:true});
+    t.after(()=>{if(old)Object.defineProperty(globalThis,name,old);else delete globalThis[name];});
+  }
+  const pending=Promise.withResolvers(),calls=[];
+  const evidence={key:'OPS-4',pending:[],status:'Open',assignee:'Lee'};
+  try{
+    await mount({context:async()=>({extension:{project:{key:'OPS'}}}),invoke:async(name,data)=>{
+      calls.push([name,data]);
+      if(name==='meetingChoices')return pending.promise;
+      if(name==='meetingEvidence')return {ok:true,evidence};
+      if(name==='reviewRelay')return {ok:true,revision:'1',review:{...evidence,plan:data.plan,lines:[data.plan]}};
+      throw Error('unexpected write');
+    }});
+    assert.equal(byId('trial').hidden,false);
+    byId('trialAction').onclick();
+    byId('trialAction').onclick();
+    assert.equal(byId('phase').textContent,'Local preview');
+    assert.equal(byId('source').hidden,true);
+    assert.equal(byId('entry').hidden,true);
+    assert.deepEqual(calls,[['meetingChoices',{}]]);
+    pending.resolve({ok:true,issues:[]});
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(byId('retry').hidden,true);
+    assert.equal(byId('recent').hidden,true);
+    byId('directKey').value='OPS-4';
+    await byId('lookup').onsubmit({preventDefault(){}});
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.deepEqual(calls.map(c=>c[0]),['meetingChoices','meetingEvidence','reviewRelay']);
+    assert.equal(calls[2][1].issueKey,'OPS-4');
+    assert.match(calls[2][1].plan,/Android only at 5%/);
+    assert.equal(byId('phase').textContent,'Review');
+    assert.equal(byId('source').hidden,false);
+    assert.match(byId('review').children.at(-1).textContent,/No comment will be posted/);
+  }finally{pending.resolve(null);cleanup?.();}
+});

@@ -21,7 +21,7 @@ export async function waitForJira(load, ui){
 export function meetingRequest(invoke,name,data){
   // A timed-out write could still commit. Keep both write paths locked
   // until their real response arrives and never retry them automatically.
-  if(!['meetingEvidence','readHandoff','reviewRelay','createdIssueKey'].includes(name))return invoke(name,data);
+  if(!['meetingEvidence','readHandoff','reviewRelay','createdIssueKey','meetingChoices'].includes(name))return invoke(name,data);
   let timer;
   const pending=invoke(name,data);
   const timeout=new Promise(resolve=>{
@@ -40,15 +40,8 @@ function node(parent,tag,text,cls='') {
 
 export function projectPicker($, project, result, choose, createIssue, resolveCreated, verifyKey){
   let generation=0;
-  const items=result?.ok && Array.isArray(result.issues)?result.issues:null;
   $('chooser').hidden=false;
-  $('recent').hidden=!items?.length;
-  $('startupTitle').textContent=items?.length?'Choose a work item to begin':
-    items?'No visible open work items':'Recent work items unavailable';
-  $('startupHelp').textContent=items?.length?
-    'Try a read-only example or start your own meeting. Switching work items clears the current session.':
-    'Enter a key from '+project+' or create a work item in Jira. Jira checks your permissions.';
-  $('retry').hidden=!!items?.length;
+  $('recent').hidden=true;
   $('directKey').placeholder=project+'-1';
   const inProject=value=>typeof value==='string' && value.startsWith(project+'-') &&
     /^[A-Z][A-Z0-9_]*-[1-9][0-9]*$/.test(value);
@@ -61,9 +54,29 @@ export function projectPicker($, project, result, choose, createIssue, resolveCr
     $('issues').value=value;
     choose(value);
   };
-  for(const item of items||[]){
-    node($('issues'),'option',item.key+' · '+item.summary).value=item.key;
+  // Direct lookup and creation work while the project list is loading.
+  // A late list must not replace a verified key or a pending draft.
+  function showItems(response){
+    const items=response?.ok && Array.isArray(response.issues)?response.issues:null;
+    const menu=$('issues');
+    for(const item of items||[]){
+      if(!inProject(item?.key) || Array.from(menu.options).some(o=>o.value===item.key))continue;
+      node(menu,'option',item.key+' · '+item.summary).value=item.key;
+    }
+    if(selectedKey)return;
+    $('recent').hidden=!items?.length;
+    $('startupTitle').textContent=items?.length?'Choose a work item to begin':
+      items?'No visible open work items':'Recent work items unavailable';
+    $('startupHelp').textContent=items?.length?
+      'Switching work items clears the current meeting.':
+      'Enter a key from '+project+(createIssue?' or create a work item in Jira.':'.')+' Jira checks your permissions.';
+    $('retry').hidden=items!==null;
   }
+  if(typeof result?.then==='function'){
+    $('startupTitle').textContent='Loading work items…';
+    $('startupHelp').textContent='Open a work item by key or try the example now.';
+    result.then(showItems,()=>showItems(null));
+  }else showItems(result);
   $('issues').onchange=()=>{
     const menu=$('issues');
     // Only a real change of work item may clear the meeting.
@@ -247,7 +260,7 @@ export async function mount({invoke, context, createIssue, openJira}) {
     },false,'sourceLink');
     link.title=title+' in a new tab';
   }
-  let audio='off', state, key, paired=false, isDemo=false;
+  let audio='off', state, key, paired=false, isDemo=false, projectReady=false;
   const transcript=bindTranscript($,text=>room.importEvents(text),
     ()=>!!key && !paired && !state.posting && !state.turns.length && ['off','pack'].includes(audio),
     ()=>render(state));
@@ -269,15 +282,27 @@ export async function mount({invoke, context, createIssue, openJira}) {
     onUnfinished(){room.unfinished();},
     onPartial(text){$('partial').textContent=text;},
   });
+  function focusPicker(){
+    if(!key)($('recent').hidden?$('directKey'):$('issues')).focus();
+  }
   function showTrial(s){
     const step=s.example;
     $('entry').hidden=!key || !!step;
     $('startup').hidden=!!key;
-    $('reset').hidden=!key;
+    $('reset').hidden=!key && !step;
     $('reset').textContent=step?'Exit example':'Clear session';
-    $('trial').hidden=!key || (!step && (s.turns.length>0 || !!s.handoff || !!s.retirement || s.reading ||
+    $('trial').hidden=(!key && !projectReady) || (!step && (s.turns.length>0 || !!s.handoff || !!s.retirement || s.reading ||
       s.posting || paired || transcript.pending() || !!$('draft').value.trim() || !['off','pack'].includes(audio)));
     $('trialTitle').textContent=['Try a release decision','1 of 2 · Initial plan','2 of 2 · Revised plan'][step];
+    if(!key){
+      $('trialText').textContent=[
+        'Try two sample turns without a work item. No microphone or comments.',
+        'Both platforms at 25%. Interrupt to narrow the release.',
+        'Only Android at 5%. Choose a work item to check this plan against Jira.'
+      ][step];
+      $('trialAction').textContent=['Preview without a work item','Interrupt with a correction','Choose a work item'][step];
+      return;
+    }
     $('trialText').textContent=[
       'Check two sample turns against '+(isDemo?'simulated data':'this Jira issue')+'. No microphone or comments.',
       'Both platforms at 25%. Change the plan, even while the first check is running.',
@@ -310,6 +335,7 @@ export async function mount({invoke, context, createIssue, openJira}) {
     transcript.update();
     $('count').textContent=s.turns.length+(s.turns.length===1?' turn':' turns');
     $('phase').textContent=s.withdrawing?'Withdrawing':s.accepting?'Accepting':s.reading?'Checking handoff':s.posting?'Posting':s.checking?'Checking Jira':s.checked?'Review':s.selected?'Check required':'Waiting';
+    if(!key && s.example)$('phase').textContent='Local preview';
     $('notice').textContent=s.error||s.notice;
     const reply=$('reply');
     reply.replaceChildren();
@@ -339,7 +365,7 @@ export async function mount({invoke, context, createIssue, openJira}) {
       sourceLink(issueLine,evidence.key);
       node(facts,'p',evidence.appAssignee?answer(evidence,'owner',false):
         evidence.assignee==='Unassigned'?'No one is assigned to this issue.':'Assigned to '+evidence.assignee+'. Assignment does not confirm a handoff.','muted');
-      if(!evidence.pending.length)node(facts,'p','No unresolved blocking links visible.');
+      if(!evidence.pending.length)node(facts,'p','No unresolved blocking links visible. This does not confirm release approval.');
       for(const d of evidence.pending){
         const blocker=node(facts,'p','Blocked by '+d.key+' · '+(d.status||'Unknown status'),'rule');
         sourceLink(blocker,d.key);
@@ -366,7 +392,7 @@ export async function mount({invoke, context, createIssue, openJira}) {
       else if(choice?.conflict)node(el,'small','Stop condition changed. Restate the scope and final limit together.');
       else if(choice?.includedIn)node(el,'small','Review with the stop condition in turn '+choice.includedIn+'.');
       else if(choice?.text.length>400)node(el,'small','Restate the full proposal in 400 characters or fewer.');
-      else if(choice){
+      else if(choice && key){
         if(choice.scopeIndex)node(el,'small','Check the release scope and stop condition together. Only these two turns are sent for review.');
         button(el,selected?'Recheck Jira':choice.scopeIndex?'Check turns '+choice.scopeIndex+' + '+t.index:'Check this turn',()=>{
           room.select(t.index,choice.scopeIndex);
@@ -435,6 +461,11 @@ export async function mount({invoke, context, createIssue, openJira}) {
       node(review,'h3',title);
       node(review,'p',s.selected.text);
     }
+    if(!key){
+      node(review,'p','Sample only · Jira has not checked this plan. Opening a work item checks the current turn without posting.','box');
+      if(s.example===2 && innerWidth<741)button(review,'Choose a work item',focusPicker,false,'primary');
+      return;
+    }
     if(s.checking)node(review,'p','Checking Jira… You can keep talking.','muted');
     if(!s.checked)return;
     const snapshot=s.checked;
@@ -460,7 +491,7 @@ export async function mount({invoke, context, createIssue, openJira}) {
       if(!['checking','listening'].includes(audio) && !$('draft').value.trim() && state.checked===snapshot){voice.stopAudio();room.post(snapshot);}
     },active || drafting || s.posting || s.refreshing,'primary');
   }
-  const room=makeRoom((name,data)=>meetingRequest(invoke,name,{...data,issueKey:key}),render,voice.stopAudio);
+  const room=makeRoom((name,data)=>meetingRequest(invoke,name,{...data,issueKey:key}),render,voice.stopAudio,Date.now,()=>!!key);
   const link=liveLink({invoke,room,voice,view:()=>state,
     show(message,active){
       paired=active;
@@ -512,7 +543,8 @@ export async function mount({invoke, context, createIssue, openJira}) {
   }
   $('reset').onclick=()=>{clearRoom();refresh();};
   $('trialAction').onclick=()=>{
-    if(!key || $('trial').hidden)return;
+    if($('trial').hidden)return;
+    if(!key && state.example===2)return focusPicker();
     if(state.example===2){clearRoom();refresh();$('draft').focus();return;}
     transcript.clear();
     room.tryRelease();
@@ -546,19 +578,20 @@ export async function mount({invoke, context, createIssue, openJira}) {
     $('pairing').hidden=isDemo;
     if(!key && ctx.extension?.project?.key){
       const project=ctx.extension.project.key;
-      $('key').textContent=project+' · Loading work items…';
-      $('startupTitle').textContent='Loading work items…';
-      const result=await waitForJira(()=>invoke('meetingChoices',{}),$).catch(()=>null);
       $('key').textContent=project;
+      projectReady=true;
+      render(state);
+      const result=meetingRequest(invoke,'meetingChoices',{});
       const projectId=ctx.extension.project.id;
       projectPicker($,project,result,next=>{
         if(next===key)return;
-        clearRoom();
+        const preview=!key && state.example && state.selected;
+        if(!preview)clearRoom();
         key=next;
         $('createIssue').hidden=!!key||!createIssue||!projectId;
         $('key').textContent=key||project;
-        render(state);
-        refresh();
+        if(preview)room.select(preview.index);
+        else {render(state);refresh();}
       },createIssue && projectId ? close=>createIssue(String(projectId),close) : null,
       issueId=>meetingRequest(invoke,'createdIssueKey',{issueId}),
       async issueKey=>{
