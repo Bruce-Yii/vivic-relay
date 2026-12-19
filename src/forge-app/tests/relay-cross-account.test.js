@@ -129,12 +129,14 @@ test('a reassignment withdraws the receipt and the old token is dead for both ac
     const stale = await w.read(actor);
     assert.equal(stale.ok, false);
     assert.equal(stale.kind, 'recheck');
+    assert.match(stale.message,/assignee and blockers.*new proposal/i);
     assert.equal(stale.acceptedAt, undefined);
     assert.equal(stale.plan, undefined);
     assert.equal((await w.read(actor, first.version)).ok, false);
   }
   const brief = await relayBrief(w.clientFor('observer'), w.store, w.issue.key);
   assert.equal(brief.handoffStatus, 'recheck');
+  assert.match(brief.text,/assignee and blockers.*new proposal/i);
   assert.equal(brief.acceptedAt, undefined);
   assert.equal(brief.proposal, undefined);
 
@@ -544,4 +546,95 @@ test('a changed assignee or blocker during reservation stops the Jira comment be
     assert.equal((await w.propose('host')).indexed,true);
     assert.equal(w.posts,1);
   }
+});
+
+function changeDuringLookup(w,prefix,change){
+  const get=w.store.get;
+  w.store.get=async key=>{
+    const value=await get(key);
+    if(key.startsWith(prefix)){
+      w.store.get=get;
+      change(w);
+    }
+    return value;
+  };
+}
+
+test('a stale author view cannot offer withdrawal of a replaced or hidden comment',async()=>{
+  for(const change of [
+    w=>w.comments.push({...w.comments[0],id:'202'}),
+    w=>w.comments[0].body.content[1].content[0].text='Different plan',
+    w=>w.comments.pop()
+  ]){
+    const w=world();
+    await w.propose('host');
+    w.issue.fields.assignee.accountId='other';
+    changeDuringLookup(w,'relay-retired-',change);
+    const view=await w.read('host');
+    assert.equal(view.retirement,undefined);
+    assert.equal(view.ok,false);
+  }
+});
+
+test('withdrawal revalidates the source and exact visible comment after storage reads',async()=>{
+  for(const stale of [true,false]){
+    for(const change of [
+      w=>w.comments.push({...w.comments[0],id:'202'}),
+      w=>w.comments[0].author.accountId='other',
+      w=>w.comments[0].updated='2026-12-19T08:10:00Z',
+      w=>w.comments[0].body.content[1].content[0].text='Different plan',
+      w=>w.comments.pop(),
+      w=>w.issue.fields.assignee.accountId='next'
+    ]){
+      const w=world();
+      await w.propose('host');
+      if(stale)w.issue.fields.assignee.accountId='other';
+      const view=await w.read('host');
+      const {version}=stale?view.retirement:view;
+      changeDuringLookup(w,'relay-retired-',change);
+      assert.equal((await withdraw(w,'host',version)).ok,false);
+      assert.equal([...w.db.keys()].some(k=>k.startsWith('relay-retired-')),false);
+      assert.equal(w.posts,1);
+    }
+  }
+});
+
+test('even a withdrawal retry must retain Jira access through the last storage read',async()=>{
+  const w=world();
+  await w.propose('host');
+  const {version}=await w.read('host');
+  assert.equal((await withdraw(w,'host',version)).withdrawn,true);
+  changeDuringLookup(w,'relay-retired-',w=>w.denied.add('host'));
+  await assert.rejects(withdraw(w,'host',version),/403/);
+  assert.equal([...w.db.keys()].filter(k=>k.startsWith('relay-retired-')).length,1);
+});
+
+test('pending actions and accepted receipts remain bound to Jira through the last storage read',async()=>{
+  for(const accepted of [false,true]){
+    for(const change of [
+      w=>w.issue.fields.assignee.accountId='other',
+      w=>w.comments.push({...w.comments[0],id:'202'}),
+      w=>w.comments.pop()
+    ]){
+      const w=world();
+      await w.propose('host');
+      const view=await w.read('qa');
+      if(accepted)assert.ok((await w.read('qa',view.version)).acceptedAt);
+      changeDuringLookup(w,'relay-retired-',change);
+      const current=await w.read(accepted?'host':'qa');
+      assert.equal(current.ok,false);
+      for(const key of ['acceptedAt','canAccept','canWithdraw','version','plan']){
+        assert.equal(current[key],undefined);
+      }
+    }
+  }
+});
+
+test('an access change during the retirement lookup cannot leak a verified brief',async()=>{
+  const w=world();
+  await w.propose('host');
+  const {version}=await w.read('qa');
+  await w.read('qa',version);
+  changeDuringLookup(w,'relay-retired-',w=>w.denied.add('observer'));
+  await assert.rejects(relayBrief(w.clientFor('observer'),w.store,w.issue.key),/403/);
 });

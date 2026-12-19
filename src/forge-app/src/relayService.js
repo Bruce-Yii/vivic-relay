@@ -139,7 +139,7 @@ async function resolveHandoff(client,store,key,actor,expected,withdrawing) {
   const {raw,sourceId,evidence}=source;
   const missing={...unavailable,evidence,sourceId};
   const changed=current=>current?{ok:false,kind:'recheck',sourceId:current.sourceId,
-    evidence:current.evidence,message:'Jira evidence no longer matches the recorded proposal. Review the current issue before handing it over.'}:unavailable;
+    evidence:current.evidence,message:'Jira evidence no longer matches this proposal. The proposer should check the current assignee and blockers and post a new proposal. Only a different, assigned teammate can accept it.'}:unavailable;
   const latest=await client.latestComment(key);
   if(!latest?.id || latest.body?.type!=='doc' || !Array.isArray(latest.body.content))return missing;
   const id=String(latest.id);
@@ -178,10 +178,10 @@ async function resolveHandoff(client,store,key,actor,expected,withdrawing) {
     // Recheck identity and visibility even on retry. Only this private path
     // can return the original slot or acknowledge a previous withdrawal.
     if(!actor || actor!==latest.author.accountId)return unavailable;
+    const alreadyWithdrawn=!!(await store.get(retired))?.at;
     const current=await readSource(client,key);
-    if(current?.sourceId!==sourceId)return unavailable;
-    return {ok:false,retirement:{...retirement,original:version,
-      alreadyWithdrawn:!!(await store.get(retired))?.at}};
+    if(current?.sourceId!==sourceId || !await sameComment())return unavailable;
+    return {ok:false,retirement:{...retirement,original:version,alreadyWithdrawn}};
   }
   if(stale){
     // A changed issue must never revive an acceptance. The author can still
@@ -191,6 +191,7 @@ async function resolveHandoff(client,store,key,actor,expected,withdrawing) {
     if(!actor || actor!==latest.author.accountId)return changed(source);
     const current=await readSource(client,key);
     if(current?.sourceId!==sourceId)return changed(current);
+    if(!await sameComment())return unavailable;
     return {...changed(current),retirement};
   }
   const canAccept=!evidence.appAssignee && !!actor && !!owner && owner===actor && actor!==latest.author.accountId;
@@ -212,7 +213,10 @@ async function resolveHandoff(client,store,key,actor,expected,withdrawing) {
     const current=await handoff(client,store,key,actor);
     return current.version===expected && current.acceptedAt?current:unavailable;
   }
-  const acceptedAt=(await store.get(slot))?.at || null;
+  // Fetch both private records before checking Jira again. A slow
+  // retirement lookup must not outlive the caller's last access check.
+  const [acceptance,retirementRecord]=await Promise.all([store.get(slot),store.get(retired)]);
+  const acceptedAt=acceptance?.at || null;
   // Don't report an acceptance if the issue changed while the comment and
   // receipt were being read. Return only the newly visible issue facts.
   const current=await readSource(client,key);
@@ -221,7 +225,7 @@ async function resolveHandoff(client,store,key,actor,expected,withdrawing) {
   // loses access to the source comment during this lookup.
   if(!await sameComment())return unavailable;
   // A withdrawal takes precedence even if an acceptance was already recorded.
-  if(await store.get(retired))return withdrawn;
+  if(retirementRecord)return withdrawn;
   return {ok:true,version,commentId:id,plan:lines[1],assignee:evidence.assignee,
     submittedAt:saved.submittedAt??null,
     canWithdraw:!!actor && actor===latest.author.accountId,
