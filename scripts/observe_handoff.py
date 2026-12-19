@@ -4,7 +4,7 @@ import csv
 import random
 import time
 from pathlib import Path
-from score_handoff import FIELDS, LEGACY_FIELDS, schedule, score_file, validate_task
+from score_handoff import FIELDS, LEGACY_FIELDS, DIMENSIONS, load_cases, read_plan, schedule, score_file, validate_task
 
 
 def observe(task, limit, ask=None, now=time.monotonic_ns, on_start=None):
@@ -21,7 +21,7 @@ def observe(task, limit, ask=None, now=time.monotonic_ns, on_start=None):
         while True:
             flags=ask('Correct scope, owner, stop condition, evidence? Four bits, e.g. 1101: ').strip()
             if len(flags)==4 and set(flags)<=set('01'):break
-        if flags=='1111' and elapsed>limit:
+        if elapsed>limit:
             print('Late answer. Record the fields correct at the deadline.')
             while True:
                 flags=ask('Four bits at timeout (at least one missing): ').strip()
@@ -36,7 +36,8 @@ def observe(task, limit, ask=None, now=time.monotonic_ns, on_start=None):
                 questions=detail[0],stale=detail[1],harmful=detail[2],attempts='|'.join(attempts))
 
 
-def run(path,groups,limit,record=observe):
+def run(path,groups,limit,record=observe,*,cases=None):
+    sheet,digest=load_cases(cases)
     if limit<=0:raise ValueError('Use a positive timeout in milliseconds')
     if groups<1:raise ValueError('Need at least one group')
     # Store a random session seed separately so resuming cannot change assignments.
@@ -47,8 +48,8 @@ def run(path,groups,limit,record=observe):
     if not plan.exists():
         if path.exists():raise ValueError('Existing observations lack a plan. Use a new path.')
         with plan.open('x',encoding='utf8') as out:
-            print(groups,limit,random.SystemRandom().getrandbits(64),file=out)
-    n,timeout,seed=map(int,plan.read_text(encoding='utf8').split())
+            print(groups,limit,random.SystemRandom().getrandbits(64),digest or '',file=out)
+    n,timeout,seed=read_plan(plan,digest)
     if (n,timeout)!=(groups,limit):raise ValueError('Group count or timeout changed')
     tasks=list(schedule(n,random.Random(seed)))
     if not path.exists():
@@ -67,6 +68,11 @@ def run(path,groups,limit,record=observe):
         if row['harmful']=='1':raise ValueError('Unsafe action recorded. Stop and investigate.')
     for task in tasks[len(rows):]:
         if record is observe:
+            if sheet:
+                case=sheet[task['case']]
+                print('Private observer view:',case[task['flow']])
+                for key in DIMENSIONS:
+                    print(key,case[key])
             def mark_started():
                 with active.open('x',encoding='utf8') as out:
                     print(task['participant'],task['order'],task['case'],task['flow'],file=out)
@@ -82,16 +88,20 @@ def run(path,groups,limit,record=observe):
         if record is observe:active.unlink()
         rows.append(row)
         if row['harmful']=='1':raise ValueError('Unsafe action recorded. Stop and investigate.')
-    return score_file(path)
+    return score_file(path,cases=cases)
 
 
 if __name__=='__main__':
     import json
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('csv',type=Path)
+    parser.add_argument('--cases',type=Path,help='Private observer answer sheet (JSON)')
     parser.add_argument('--groups',type=int,default=1)
     parser.add_argument('--timeout-ms',type=int,required=True)
     args=parser.parse_args()
-    result=run(args.csv,args.groups,args.timeout_ms)
+    try:
+        result=run(args.csv,args.groups,args.timeout_ms,cases=args.cases)
+    except (ValueError,OSError) as exc:
+        raise SystemExit(str(exc))
     print(json.dumps(result,indent=2))
     raise SystemExit(0 if result['meets_target'] else 1)

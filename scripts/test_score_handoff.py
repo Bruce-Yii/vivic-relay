@@ -4,6 +4,7 @@ from unittest.mock import Mock, patch
 from observe_handoff import observe, run
 import contextlib
 import io
+import json
 
 
 import unittest
@@ -69,6 +70,86 @@ def sample(task, limit):
 
 
 class Observer(unittest.TestCase):
+    def sheet(self,tmp):
+        path=Path(tmp)/'private.json'
+        path.write_text(json.dumps({
+            name:dict(jira=f'TEST-{i}',relay=f'TEST-{i+1}',scope='private '+name,
+                      owner='alias',stop='1%',evidence='TEST-10')
+            for i,name in [(1,'A'),(3,'B')]}),encoding='utf8')
+        return path
+
+    def test_detached_results_are_descriptive_only(self):
+        with TemporaryDirectory() as tmp:
+            path=Path(tmp)/'trial.csv'
+            run(path,1,90000,sample,cases=self.sheet(tmp))
+            with self.assertRaisesRegex(ValueError,'override'):score_file(path,manual=True)
+            path.with_suffix('.csv.plan').unlink()
+            with self.assertRaisesRegex(ValueError,'Missing trial plan'):score_file(path)
+            report=score_file(path,manual=True)
+            self.assertFalse(report['plan_verified'])
+            self.assertTrue(report['numeric_target_met'])
+            self.assertIsNone(report['meets_target'])
+
+    def test_case_sheet_is_bound_before_first_task_and_checked_at_rescore(self):
+        with TemporaryDirectory() as tmp:
+            path=Path(tmp)/'trial.csv'
+            cases=self.sheet(tmp)
+            source=cases.read_text()
+            with self.assertRaises(KeyboardInterrupt):
+                run(path,1,90000,Mock(side_effect=KeyboardInterrupt),cases=cases)
+            cases.write_text(source.replace('alias','changed'))
+            observer=Mock(side_effect=sample)
+            with self.assertRaisesRegex(ValueError,'case sheet'):
+                run(path,1,90000,observer,cases=cases)
+            observer.assert_not_called()
+            cases.write_text(source)
+            report=run(path,1,90000,sample,cases=cases)
+            self.assertTrue(report['meets_target'] and report['cases_verified'])
+            for text in (path.read_text(),path.with_suffix('.csv.plan').read_text(),json.dumps(report)):
+                self.assertNotIn('private',text)
+                self.assertNotIn('TEST-',text)
+            cases.write_text(json.dumps(json.loads(source),indent=2))
+            self.assertEqual(report,score_file(path,cases=cases))
+            cases.write_text(source.replace('TEST-2','TEST-7'))
+            for sheet in (None,cases):
+                with self.assertRaisesRegex(ValueError,'case sheet'):score_file(path,cases=sheet)
+
+    def test_invalid_cases_never_start_a_session(self):
+        with TemporaryDirectory() as tmp:
+            path=Path(tmp)/'trial.csv'
+            cases=self.sheet(tmp)
+            source=cases.read_text()
+            for old,new in [('TEST-1','TEST-4'),('alias',' '),('stop','unknown'),('TEST-2','URL')]:
+                cases.write_text(source.replace(old,new))
+                with self.assertRaises(ValueError):run(path,1,90000,sample,cases=cases)
+                self.assertFalse(path.with_suffix('.csv.plan').exists())
+
+    def test_invalid_safety_flag_stops_before_next_task(self):
+        with TemporaryDirectory() as tmp:
+            path=Path(tmp)/'trial.csv'
+            record=Mock(side_effect=lambda t,l:dict(sample(t,l),harmful='2'))
+            with self.assertRaisesRegex(ValueError,'harmful'):run(path,1,90000,record)
+            self.assertEqual(record.call_count,1)
+
+    def test_observer_grading_time_does_not_extend_answer_time(self):
+        now=[0]
+        def ask(prompt):
+            if 'end of an answer' in prompt:now[0]=900_000_000
+            if 'Four bits' in prompt:
+                now[0]+=500_000_000
+                return '1111'
+            if 'Total questions' in prompt:return '0 0 0'
+            return ''
+        with contextlib.redirect_stdout(io.StringIO()):
+            row=observe(dict(participant='P001',role='qa',case='B',order='1',flow='relay'),
+                        1000,ask,lambda:now[0])
+        self.assertEqual(row['ms'],'900')
+        self.assertEqual(now[0],1_400_000_000)
+
+    def test_late_partial_answer_is_also_rechecked(self):
+        row=self.clock(['','','1100','0100','0 0 0'],[0,90000000001])
+        self.assertEqual(row['attempts'],'0100')
+
     def test_cli_scoring_cannot_pass_only_the_first_complete_group(self):
         with TemporaryDirectory() as tmp:
             path=Path(tmp)/'trial.csv'
@@ -138,7 +219,8 @@ class Observer(unittest.TestCase):
             with self.assertRaises(ValueError):run(path,1,60000,sample)
             observer=Mock(side_effect=sample)
             result=run(path,1,90000,observer)
-            self.assertTrue(result['meets_target'])
+            self.assertTrue(result['numeric_target_met'])
+            self.assertIsNone(result['meets_target'])
             self.assertEqual(observer.call_count,5)
             self.assertEqual(run(path,1,90000,observer),result)
             self.assertEqual(observer.call_count,5)

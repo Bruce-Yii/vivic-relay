@@ -1,5 +1,9 @@
 """Score anonymized, paired handoff observations. Never connects to Jira."""
+import argparse
 import csv
+import hashlib
+import json
+import re
 import itertools
 import random
 from pathlib import Path
@@ -38,16 +42,53 @@ def attempt_history(row):
     return history
 
 
+def load_cases(path):
+    if path is None:
+        return None, None
+    cases = json.loads(Path(path).read_text(encoding='utf-8-sig'))
+    if not isinstance(cases, dict) or set(cases) != {'A','B'}:
+        raise ValueError('Supply cases A and B')
+    keys = set()
+    for case in cases.values():
+        if (not isinstance(case, dict) or set(case) != FLOWS.union(DIMENSIONS)
+                or any(not isinstance(v,str) or not v.strip() or not v.isprintable()
+                       for v in case.values())):
+            raise ValueError('Each case needs jira, relay and four single-line answers')
+        for flow in FLOWS:
+            key = case[flow]
+            if not re.fullmatch('[A-Z][A-Z0-9_]*-[1-9][0-9]*',key) or key in keys:
+                raise ValueError('Supply four distinct issue keys')
+            keys.add(key)
+    canonical = json.dumps(cases,sort_keys=True).encode()
+    return cases, hashlib.sha256(canonical).hexdigest()
+
+
+def read_plan(plan, digest):
+    parts = plan.read_text(encoding='utf8').split()
+    if len(parts) not in (3,4) or parts[3:] != ([digest] if digest else []):
+        raise ValueError('Missing or changed case sheet or plan. Use the original --cases file.')
+    return tuple(map(int,parts[:3]))
+
+
+def validate_values(row):
+    for k in (*DIMENSIONS, 'stale', 'harmful'):
+        if row[k] not in ('0','1'):
+            raise ValueError('Use 0 or 1 for '+k)
+    if not row['ms'].isdecimal() or not row['questions'].isdecimal() or int(row['ms']) <= 0:
+        raise ValueError('Invalid time or question count')
+
+
 def validate_task(row, task, timeout):
     if (set(row) not in (set(FIELDS),set(LEGACY_FIELDS)) or not all(row.values()) or
             any(row[k]!=v for k,v in task.items())):
         raise ValueError('Incomplete observation or plan mismatch')
+    validate_values(row)
     attempt_history(row)
     if int(row['ms'])>timeout and all(row[k]=='1' for k in ('scope','owner','stop','evidence')):
         raise ValueError('Late completion marked correct at the deadline')
 
 
-def score_file(path):
+def score_file(path, *, cases=None, manual=False):
     path=Path(path)
     if path.with_suffix(path.suffix+'.active').exists():
         raise ValueError('Unfinished timed task. Do not score an interrupted session.')
@@ -57,13 +98,24 @@ def score_file(path):
             raise ValueError(','.join(FIELDS))
         rows=list(reader)
     plan=path.with_suffix(path.suffix+'.plan')
-    if plan.exists():
-        groups,timeout,seed=map(int,plan.read_text(encoding='utf8').split())
+    if manual:
+        if plan.exists() or cases is not None:
+            raise ValueError('Manual mode cannot override a plan or case sheet')
+    else:
+        if not plan.exists():
+            raise ValueError('Missing trial plan. Use --manual for descriptive statistics only.')
+        _, digest = load_cases(cases)
+        groups,timeout,seed=read_plan(plan,digest)
         if groups<1 or timeout<=0 or len(rows)!=groups*6:
             raise ValueError('Incomplete or invalid trial plan. Resume the original observation session.')
         for row,task in zip(rows,schedule(groups,random.Random(seed)),strict=True):
             validate_task(row,task,timeout)
-    return score(rows)
+    report = score(rows)
+    report.update(plan_verified=not manual, cases_verified=cases is not None,
+                  numeric_target_met=report['meets_target'])
+    if cases is None:
+        report['meets_target'] = None
+    return report
 
 
 def score(rows):
@@ -83,11 +135,7 @@ def score(rows):
         if (flow not in FLOWS or r['role'] not in ROLES or
                 r['case'] not in ('A', 'B') or r['order'] not in ('1', '2')):
             raise ValueError('Invalid flow, role, case or order')
-        for k in ('scope', 'owner', 'stop', 'evidence', 'stale', 'harmful'):
-            if r[k] not in ('0', '1'):
-                raise ValueError('Use 0 or 1 for '+k)
-        if int(r['ms']) <= 0 or int(r['questions']) < 0:
-            raise ValueError('Invalid time or question count')
+        validate_values(r)
         history = attempt_history(r)
         if history is None:
             complete_history = False
@@ -130,10 +178,14 @@ def score(rows):
 
 
 if __name__ == '__main__':
-    import json, sys
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('csv',type=Path)
+    parser.add_argument('--cases',type=Path)
+    parser.add_argument('--manual',action='store_true',help='Descriptive statistics only')
+    args=parser.parse_args()
     try:
-        result=score_file(sys.argv[1])
-    except ValueError as exc:
+        result=score_file(args.csv,cases=args.cases,manual=args.manual)
+    except (ValueError,OSError) as exc:
         raise SystemExit(str(exc))
     print(json.dumps(result, indent=2))
     raise SystemExit(0 if result['meets_target'] else 1)
