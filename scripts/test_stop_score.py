@@ -91,6 +91,7 @@ class PrefixTest(unittest.TestCase):
             self.assertEqual(hits,[] if veto else [480])
             short.assert_called_once()
 
+    @patch.object(worker,'reject_competitor',lambda *_:False)
     def test_new_turn_after_silence_rearms_and_discards_previous_audio(self):
         audio=np.r_[np.full(1600,3200),np.zeros(5600),np.full(1600,6400)]
         windows=[]
@@ -102,6 +103,7 @@ class PrefixTest(unittest.TestCase):
         self.assertEqual(hits,[30,480])
         self.assertEqual(np.count_nonzero(windows[3][:-160]),0)
 
+    @patch.object(worker,'reject_competitor',lambda *_:False)
     def test_preserve_subthreshold_leading_samples_of_new_word(self):
         audio=np.r_[np.full(1600,3200),np.zeros(5440),np.full(160,200),np.full(1600,6400)]
         windows=[]
@@ -113,12 +115,30 @@ class PrefixTest(unittest.TestCase):
         self.assertTrue(np.all(windows[3][-320:-160]==200/32768))
         self.assertFalse(windows[3][:-320].any())
 
+    @patch.object(worker,'reject_competitor',lambda *_:False)
     def test_short_gap_and_continuous_speech_keep_duplicate_lock(self):
         for gap in (0,1600,4640):
             audio=np.r_[np.full(1600,3200),np.zeros(gap),np.full(6400,6400)]
             with patch.object(worker,'score',return_value=1.):
                 hits=list(worker.detect(io.BytesIO(audio.astype('<i2').tobytes())))
             self.assertEqual(hits,[30])
+
+    def test_short_rolling_candidate_needs_some_word_support(self):
+        buf=np.zeros(12800,dtype='float32')
+        for net in (None,worker.model,worker.words,worker.residual):
+            with patch.object(worker,'probability',side_effect=lambda m,x:.95 if m is net else .10):
+                self.assertEqual(worker.reject_competitor(buf,340,None),net is None)
+                self.assertFalse(worker.reject_competitor(buf,400,None))
+
+    def test_rolling_alternative_must_repeat_and_have_weak_stop_evidence(self):
+        buf=np.linspace(-.2,.2,12800,dtype='float32')
+        for earlier,residual,expected in [(4,.2,True),(6,.2,False),(None,.2,False),(4,.6,False)]:
+            def identify(x,threshold=.80):
+                if not x[0,-321]:return None
+                return 4 if x[0,-1] else earlier
+            with patch.object(worker,'features',side_effect=lambda x:x),patch.object(
+                    worker,'competing_word',side_effect=identify),patch.object(worker,'probability',return_value=residual):
+                self.assertEqual(worker.reject_competitor(buf,720,None),expected)
 
     def test_competitor_needs_one_specific_word_and_excludes_yes_and_stop(self):
         with patch.object(worker,'words') as net:
@@ -184,7 +204,9 @@ class PrefixTest(unittest.TestCase):
         with patch.object(worker,'features') as transform,patch.object(
                 worker,'competing_word',return_value=None):
             self.assertFalse(worker.reject_competitor(buf,560,None))
-            window=transform.call_args.args[0][0]
+            window,live=[c.args[0][0] for c in transform.call_args_list]
+            self.assertFalse(live[:-8960].any())
+            np.testing.assert_array_equal(live[-8960:],buf[-8960:])
             np.testing.assert_array_equal(window[:8960],buf[-8960:])
             self.assertFalse(window[8960:].any())
 

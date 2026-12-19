@@ -1,6 +1,27 @@
 """Latency and accuracy metrics for paired speech replays."""
 from statistics import median
 
+def match_control_leads(cases):
+    """Preserve the mixed PCM and replay its Yes partner at the same offset."""
+    import numpy as np
+    audio=np.asarray(cases)
+    if (audio.ndim!=2 or audio.shape[1]!=48000 or not len(audio) or len(audio)%2
+            or not np.isfinite(audio).all() or np.max(abs(audio))>1):
+        raise ValueError('Expected unclipped three-second pairs')
+    mixed,controls=np.split(audio,2)
+    result=list(mixed)
+    for i,(pair,voice) in enumerate(zip(mixed,controls)):
+        lead=800*(i%5+1)
+        if np.any(voice[:6400]) or not voice[6400]:
+            raise ValueError('Expected the isolated Yes at 400 ms')
+        shifted=np.pad(voice[lead:],(0,lead))
+        delta=np.flatnonzero((pair*32767).astype('<i2')!=(shifted*32767).astype('<i2'))
+        if not len(delta) or delta[0]!=6400:
+            raise ValueError('Paired PCM must first differ at 400 ms')
+        result.append(shifted)
+    return result
+
+
 def passes_replay(*cohorts):
     """Apply the speech gate to pooled first hits without averaging percentiles."""
     if any(s['missed'] or s['duplicates'] or s['false_hits'] or s['premature']

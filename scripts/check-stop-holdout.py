@@ -6,9 +6,9 @@ from stop_score import detect
 from overlap_stop import overlap_stop
 if __name__=='__main__' and '--combined' in sys.argv:
     from overlap_metrics import passes_replay, replay_summary
-    if set(sys.argv[1:])-{'--combined','--trace'}:
-        raise SystemExit('Use --combined with optional --trace')
-    trace=['--trace'] if '--trace' in sys.argv else []
+    if set(sys.argv[1:])-{'--combined','--trace','--aligned'}:
+        raise SystemExit('Use --combined with optional --trace and --aligned')
+    trace=[arg for arg in ('--trace','--aligned') if arg in sys.argv]
     cohorts=[]
     for group in ('--extra','--reserved'):
         sys.argv=[__file__,group,'--stream',*trace]
@@ -81,6 +81,32 @@ for label in (['overlap','yes'] if extra else ['stop','yes','overlap','other']):
     if stream_cases is None:
         print(label,sum(hits),len(hits),'fallback',fallback,'overlap detector',repaired,flush=True)
 
+if '--audit-pairs' in sys.argv:
+    if stream_cases is None or '--desk-stream' in sys.argv:
+        raise SystemExit('Use --extra or --reserved with --stream --audit-pairs')
+    from overlap_metrics import match_control_leads
+    aligned=match_control_leads(stream_cases)
+    print('Keyword only. Milliseconds from Stop clip onset. Energy includes background noise.')
+    errors=[]
+    for i,(mix,yes) in enumerate(zip(aligned[:size],aligned[size:])):
+        stop=mix-yes
+        def events(wave):
+            return [t-400 for t in detect(io.BytesIO((wave*32767).astype('<i2').tobytes()))]
+        single,overlap=events(stop),events(mix)
+        control=[t+(i%5+1)*50 for t in events(yes)]
+        db=20*np.log10(np.linalg.norm(stop)/np.linalg.norm(yes))
+        if len(single)!=1 or len(overlap)!=1 or min(single+overlap)<=0 or control:
+            errors.append(i)
+        print(i,'Stop/Yes dB',round(db,2),'solo',single,'mixed',overlap,'Yes from own onset',control)
+    print('Failed pair indices',errors)
+    raise SystemExit(int(bool(errors)))
+
+if '--aligned' in sys.argv:
+    if stream_cases is None:
+        raise SystemExit('Use --aligned with --combined or --stream')
+    from overlap_metrics import match_control_leads
+    stream_cases=match_control_leads(stream_cases)
+    print('Aligned Yes controls: identical PCM until Stop onset',flush=True)
 if stream_cases is not None and __name__=='__main__':
     report=runpy.run_path(str(Path(__file__).with_name('check-overlap-stream.py')),
                    init_globals={'holdout':stream_cases})

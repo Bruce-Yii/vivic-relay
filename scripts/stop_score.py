@@ -119,6 +119,17 @@ def mixed_prefix(buf,age):
 
 def reject_competitor(buf,age,complete):
     """Review only an actual candidate. Never veto from an earlier onset."""
+    def live_window():
+        audio=np.zeros_like(buf)
+        audio[-age*16:]=buf[-age*16:]
+        return audio
+
+    # A rolling fallback may fire on only the first syllable. Defer a
+    # weak fragment until the next quorum, without delaying a clear Stop.
+    if 0<age<400:
+        live=features(live_window()[None])
+        return (probability(model,live)<.90 and probability(words,live)<.20
+                and probability(residual,live)<.80)
     if not 480<=age<1600:
         return False
     if age<=800:
@@ -132,7 +143,16 @@ def reject_competitor(buf,age,complete):
     # A sustained alternative has stronger evidence than a single vote.
     # Check only aligned prefixes and keep an independently supported Stop.
     rival=competing_word(x,2/3 if 560<=age<=800 else .80)
-    if rival is None:return False
+    if rival is None:
+        # Compare right-aligned audio when left alignment is ambiguous.
+        # Check a live alternative only if the overlap evidence is weak.
+        if not 560<=age<800:return False
+        prior=live_window()
+        live=features(prior[None])
+        alternative=competing_word(live)
+        if alternative is None or probability(residual,live)>=.50:return False
+        prior[-320:]=0
+        return competing_word(features(prior[None]))==alternative
     strong=probability(residual,x)>.98
     if 560<=age<=800:
         if strong and probability(streaming,x)>.50:

@@ -11,6 +11,26 @@ def action(case, offset_ms, case_ms=3000, onset_ms=400, kind='keyword'):
 
 
 class DeskTimingTest(unittest.TestCase):
+    def test_aligned_control_changes_only_the_yes_start_and_checks_pcm(self):
+        import numpy as np
+        from overlap_metrics import match_control_leads
+        yes=np.zeros(48000)
+        yes[6400:15000]=.2
+        x=np.zeros(48000)
+        x[6400:8500]=.3
+        cases=[x+np.roll(yes,-800),x+np.roll(yes,-1600),yes,yes]
+        original=np.array(cases)
+        aligned=match_control_leads(cases)
+        np.testing.assert_array_equal(original,cases)
+        np.testing.assert_array_equal(aligned[:2],original[:2])
+        for i in range(2):
+            np.testing.assert_array_equal(aligned[i+2],np.roll(yes,-800*(i+1)))
+        for position in (5599,6400,7000):
+            invalid=original.copy()
+            invalid[0,position]={5599:.2,6400:.2,7000:1.1}[position]
+            with self.assertRaises(ValueError):
+                match_control_leads(invalid)
+
     def test_quantized_pairs_require_exact_second_voice_onset(self):
         import runpy
         import numpy as np
