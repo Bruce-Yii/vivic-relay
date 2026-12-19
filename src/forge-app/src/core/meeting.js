@@ -80,7 +80,61 @@ export function readMeeting(source) {
     if (turn) turns.push(turn);
   }
   turns.sort((a,b)=>b.index-a.index);
-  const latest=turns.find(t=>t.kind==='correction');
+  const latest=turns.find(t=>!t.late && t.kind==='correction');
   return turns.map(t=>latest && t.index<latest.index && ['statement','correction'].includes(t.kind)
     ? {...t,replacedBy:latest.index} : t);
+}
+
+// Keep the raw turns separate. Only an explicit two-turn choice may send
+// both sentences, in spoken order, for the same review and receipt.
+const stopCondition=/(?:\b(?:stop|pause|halt|roll back|rollback)\s+(?:(?:if|when|once)\b|at\s+\d)|(?:如果|若|一旦|错误率|失败率|出错率).*(?:停|暂停|回滚))/iu;
+const rollout=/(?:\b(?:android|ios|release|rollout|roll out|deploy|launch|ship|platforms?)\b|安卓|发布|灰度|上线|推送)/iu;
+const hasScope=text=>rollout.test(text) && /\d\s*(?:[%％]|percent\b)/iu.test(text);
+const exclusive=/(?:\bonly\b|只发|只推|仅|只上|只灰度|只发布)/iu;
+const limitPrefix=/^(?:(?:wait|actually|correction|instead)\b|更正|等一下|改成|不对)[\s,.:，。：!！]*/iu;
+export function reviewChoices(turns){
+  const choices=new Map();
+  let prior;
+  const scopes=new Set();
+  for(const t of [...turns].reverse()){
+    if(t.late)continue;
+    if(t.replacedBy){prior=null;continue;}
+    if(!t.invalidates)continue;
+    let choice=t;
+    const body=t.text.replace(limitPrefix,'');
+    const limitOnly=body.search(stopCondition)===0;
+    if(!limitOnly && hasScope(body)){
+      // Narrowing a rollout does not supersede unrelated meeting notes.
+      if(exclusive.test(body)){
+        for(const id of scopes){
+          const paired=choices.get(id)?.includedIn;
+          choices.set(id,{superseded:t.index});
+          if(paired)choices.set(paired,{superseded:t.index});
+        }
+        scopes.clear();
+      }
+      scopes.add(t.index);
+    }
+    if(limitOnly && t.kind==='correction'){
+      choices.set(t.index,{conflict:true});
+      prior=t;
+      continue;
+    }
+    if(prior && limitOnly){
+      const earlier=choices.get(prior.index);
+      const scope=hasScope(prior.text);
+      if(earlier.conflict || earlier.scopeIndex || (scope && stopCondition.test(prior.text))){
+        // Never choose which limit wins, even if a preview was open.
+        choice={conflict:true};
+        choices.set(prior.index,choice);
+        if(earlier.scopeIndex)choices.set(earlier.scopeIndex,choice);
+      }else if(scope){
+        choices.set(prior.index,{includedIn:t.index});
+        choice={...t,scopeIndex:prior.index,text:prior.text+' '+t.text};
+      }
+    }
+    choices.set(t.index,choice);
+    prior=t;
+  }
+  return choices;
 }

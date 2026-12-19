@@ -287,3 +287,41 @@ test('multiple stop conditions require a fresh restatement instead of overlappin
     assert.equal(f.calls.length,1);
   }
 });
+
+test('exclusive rollout supersedes the previous scope and limit without a correction keyword',async()=>{
+  for(const revised of ['Android only at 5%. Hold iOS.','仅 Android 5%，iOS 暂缓。','只发安卓 5%。','Android 5% only.']){
+    const lines=['Coffee at five.','Both platforms at 25%.','Stop if errors reach 1%.',revised,'Pause if errors reach 2%.'];
+    for(const imported of [false,true]){
+      const f=setup();
+      if(imported)f.room.importEvents(lines.map((text,i)=>JSON.stringify({action:'input.transcript.done',data:{turn:'u'+(i+1),text}})).join('\n'));
+      else for(const line of lines)f.room.accept(line);
+      for(const args of [[2],[3,2],[3],[4],[5]])await f.room.select(...args);
+      assert.equal(f.calls.length,0);
+      await f.room.select(5,4);
+      await f.room.select(1);
+      assert.deepEqual(f.calls.map(c=>c[1].plan),[revised+' '+lines[4],lines[0]]);
+    }
+  }
+});
+
+test('a limit-only correction cannot be reviewed without restating the rollout',async()=>{
+  for(const limit of ['Actually, stop if errors reach 2%.','更正，错误率达到 2% 就停。']){
+    const f=setup();
+    for(const line of ['Android at 5%.','Stop if errors reach 1%.',limit])f.room.accept(line);
+    await f.room.select(3);
+    assert.equal(f.calls.length,0);
+    f.room.accept('Correction: Android 5%. Stop if errors reach 2%.');
+    await f.room.select(4);
+    assert.equal(f.calls.length,1);
+  }
+});
+
+test('a late imported correction cannot split the active scope and limit',async()=>{
+  const f=setup();
+  f.room.importEvents([[1,'Android at 5%.'],[3,'Stop if errors reach 1%.'],[2,'Wait, both at 25%.']]
+    .map(([index,text])=>JSON.stringify({action:'input.transcript.done',data:{turn:'u'+index,text}})).join('\n'));
+  for(const index of [1,2,3])await f.room.select(index);
+  assert.equal(f.calls.length,0);
+  await f.room.select(3,1);
+  assert.deepEqual(f.calls,[['reviewRelay',{plan:'Android at 5%. Stop if errors reach 1%.'}]]);
+});

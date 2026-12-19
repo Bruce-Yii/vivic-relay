@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Button, Label, Stack, Text, TextArea, SectionMessage } from '@forge/react';
-import { readMeeting } from '../core/meeting.js';
+import { readMeeting, reviewChoices } from '../core/meeting.js';
 
 export function MeetingNotes({ onSelect, onInvalidate, disabled }) {
   const [source, setSource] = useState('');
@@ -10,9 +10,11 @@ export function MeetingNotes({ onSelect, onInvalidate, disabled }) {
   function extract() {
     try {
       const turns = readMeeting(source);
-      const active = turns.filter(t=>!t.replacedBy);
-      const candidates = active.filter(t => t.kind === 'statement' || t.kind === 'correction');
-      setResult({candidates, skipped:active.length-candidates.length, superseded:turns.length-active.length});
+      const choices = reviewChoices(turns);
+      const active = turns.filter(t=>!t.replacedBy && !choices.get(t.index)?.superseded);
+      const candidates = active.map(t=>choices.get(t.index)).filter(t=>t?.invalidates);
+      const conflict = active.some(t=>choices.get(t.index)?.conflict);
+      setResult({candidates, conflict, skipped:active.filter(t=>!t.invalidates).length, superseded:turns.length-active.length});
       setLimit(4);
     } catch (error) {
       setResult({error:error.message});
@@ -30,7 +32,9 @@ export function MeetingNotes({ onSelect, onInvalidate, disabled }) {
     {result?.candidates && <Stack space="space.100">
       <Text weight="semibold">{result.candidates.length ? 'Newest first · choose the version to review' : 'No proposal found. Add a statement or enter a plan manually.'}</Text>
       <Text size="small">{result.skipped} possible questions, controls or acknowledgments left out. {result.superseded} superseded proposals hidden.</Text>
+      {result.conflict && <Text>Restate the release scope and final stop condition together.</Text>}
       {result.candidates.slice(0,limit).map(t=><Stack key={t.index} space="space.050">
+        {t.scopeIndex && <Text>Review turns {t.scopeIndex} + {t.index} together</Text>}
         <Text>{t.text}</Text>
         {t.text.length > 400 ? <Text size="small">Over 400 characters. Shorten this turn before reviewing.</Text> :
           <Button isDisabled={disabled} onClick={()=>{onSelect(t.text);setOpen(false);}}>

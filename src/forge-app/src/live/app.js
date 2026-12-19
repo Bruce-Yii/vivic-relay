@@ -362,8 +362,8 @@ export async function mount({invoke, context, createIssue, openJira}) {
       node(el,'small','#'+t.index+' · '+labels[t.kind]);
       node(el,'p',t.text);
       if(t.replacedBy==='desk')node(el,'small','Revised in Vivic Live. Restate the current plan here.');
-      else if(t.replacedBy)node(el,'small','Revised in turn '+t.replacedBy+'. Restate this proposal to use it again.');
-      else if(choice?.conflict)node(el,'small','Multiple stop conditions. Restate the scope and final limit together.');
+      else if(t.replacedBy || choice?.superseded)node(el,'small','Revised in turn '+(t.replacedBy || choice.superseded)+'. Restate this proposal to use it again.');
+      else if(choice?.conflict)node(el,'small','Stop condition changed. Restate the scope and final limit together.');
       else if(choice?.includedIn)node(el,'small','Review with the stop condition in turn '+choice.includedIn+'.');
       else if(choice?.text.length>400)node(el,'small','Restate the full proposal in 400 characters or fewer.');
       else if(choice){
@@ -420,12 +420,15 @@ export async function mount({invoke, context, createIssue, openJira}) {
     }
     const {scopeIndex,index}=s.selected;
     const title=scopeIndex?'Turns '+scopeIndex+' + '+index:'Turn '+index;
-    const prior=s.turns.find(t=>t.replacedBy===(scopeIndex || index));
+    const target=scopeIndex || index;
+    const previous=s.turns.filter(t=>t.replacedBy===target || choices.get(t.index)?.superseded===target);
+    const prior=previous[0];
     if(prior){
       node(review,'h3','What changed');
       const changes=node(review,'div','','changes');
-      node(changes,'small','Superseded · Turn '+prior.index);
-      node(changes,'p',prior.text,'prior');
+      const pair=reviewChoices(previous.map(t=>({...t,replacedBy:null}))).get(prior.index);
+      node(changes,'small','Superseded · '+(pair?.scopeIndex?'Turns '+pair.scopeIndex+' + ':'Turn ')+prior.index);
+      node(changes,'p',pair?.text || prior.text,'prior');
       node(changes,'small','Current · '+title);
       node(changes,'p',s.selected.text,'current');
     }else{

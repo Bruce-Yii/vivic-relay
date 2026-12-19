@@ -1,4 +1,4 @@
-import { meetingStream,readMeeting } from '../core/meeting.js';
+import { meetingStream,readMeeting,reviewChoices } from '../core/meeting.js';
 import { reviewGate, planText } from '../core/relay.js';
 import { normalize } from '../vivic/turn.js';
 import { intent } from './dialogue.js';
@@ -10,35 +10,7 @@ export function canReadLatest(state) {
     state.turns.every(t=>!t.invalidates && ['question','ack','control'].includes(t.kind));
 }
 
-// Keep the raw turns separate. Only an explicit two-turn choice may send
-// both sentences, in spoken order, for the same review and receipt.
-const stopCondition=/(?:\b(?:stop|pause|halt|roll back|rollback)\s+(?:(?:if|when|once)\b|at\s+\d)|(?:如果|若|一旦|错误率|失败率|出错率).*(?:停|暂停|回滚))/iu;
-const rollout=/(?:\b(?:android|ios|release|rollout|roll out|deploy|launch|ship|platforms?)\b|安卓|发布|灰度|上线|推送)/iu;
-export function reviewChoices(turns){
-  const choices=new Map();
-  let prior;
-  for(const t of [...turns].reverse()){
-    if(t.replacedBy || t.late){prior=null;continue;}
-    if(!t.invalidates)continue;
-    let choice=t;
-    if(prior && t.text.search(stopCondition)===0){
-      const earlier=choices.get(prior.index);
-      const scope=rollout.test(prior.text) && /\d\s*(?:[%％]|percent\b)/iu.test(prior.text);
-      if(earlier.conflict || earlier.scopeIndex || (scope && stopCondition.test(prior.text))){
-        // Never choose which limit wins, even if a preview was open.
-        choice={conflict:true};
-        choices.set(prior.index,choice);
-        if(earlier.scopeIndex)choices.set(earlier.scopeIndex,choice);
-      }else if(scope){
-        choices.set(prior.index,{includedIn:t.index});
-        choice={...t,scopeIndex:prior.index,text:prior.text+' '+t.text};
-      }
-    }
-    choices.set(t.index,choice);
-    prior=t;
-  }
-  return choices;
-}
+export { reviewChoices };
 
 // The transcript stays in this window. Only the explicitly selected proposal goes
 // to the resolver. Currentness depends on the turn sequence, not string equality.
